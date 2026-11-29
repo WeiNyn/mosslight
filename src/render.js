@@ -30,27 +30,26 @@ function slotFacing(id) {
 }
 
 function seasonColors(si) {
-  const s = SEASONS[si];
   const winter = si === 3;
   return {
-    grass: s.grass[0],
-    grassAlt: mixHex(s.grass[0], s.grass[1], 0.45),
-    soil: s.soil,
-    soilWet: mixHex(s.soil, '#4a3728', 0.25),
-    cliff: winter ? '#b9b2a4' : '#b7956d',
-    skirtMid: winter ? '#c8c2b4' : '#bd9c74',
-    skirtDeep: winter ? '#a69f91' : '#967754',
-    canopy: winter ? '#cfd8cf' : si === 2 ? '#a8ad64' : '#8fb069',
-    canopyAlt: winter ? '#bcc7bc' : si === 2 ? '#c49658' : '#7ba056',
-    trunk: '#9f7d58',
-    water: winter ? '#b8d4e3' : '#8bc0cf',
-    ocean: winter ? '#83a8bc' : si === 2 ? '#5e93a8' : '#69a7bd',
-    sand: winter ? '#d9d5c8' : '#e6d3ad',
-    roof: winter ? mixHex('#c06a52', '#eef2f4', 0.35) : si === 2 ? '#b96a4c' : '#c06a52',
-    skyTop: winter ? '#eff3f5' : '#fcf7e9',
-    skyBot: winter ? '#dce6ea' : '#e6efec',
-    hemiSky: winter ? '#edf3f8' : '#fff8e6',
-    hemiGround: winter ? '#b8b2a6' : '#c4a882',
+    grass: ['#a8be83', '#9fb873', '#c2b27f', '#e2e6df'][si],
+    grassAlt: ['#9ab477', '#92ab6b', '#b5a56f', '#d5dbd3'][si],
+    soil: ['#a9825d', '#b08a61', '#a4764f', '#9e9789'][si],
+    soilWet: ['#74583f', '#7d5f42', '#6c4d36', '#716c60'][si],
+    cliff: winter ? '#c6c0b0' : '#c4a27a',
+    skirtMid: winter ? '#d6d0c2' : '#d0b088',
+    skirtDeep: winter ? '#aaa69a' : '#a78562',
+    canopy: winter ? '#ced7ce' : si === 2 ? '#b8864f' : '#6f8f58',
+    canopyAlt: winter ? '#b9c5b9' : si === 2 ? '#d29a55' : '#89a964',
+    trunk: '#8b6a4a',
+    water: winter ? '#a9c8d3' : '#78afc0',
+    ocean: winter ? '#94b8c6' : '#6ea4ba',
+    sand: winter ? '#dedbd0' : '#e8d6a8',
+    roof: winter ? '#d6b0a0' : '#c9795d',
+    skyTop: winter ? '#f2f4f1' : '#f7f1e3',
+    skyBot: winter ? '#e4ebe8' : '#e8eee5',
+    hemiSky: winter ? '#f3f7f8' : '#fff8e6',
+    hemiGround: winter ? '#c7c4ba' : '#cfb892',
   };
 }
 
@@ -86,10 +85,10 @@ export function initWorld(canvas, fxLayer, {
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 140);
 
-  const hemi = new THREE.HemisphereLight(0xfff8e6, 0xc4a882, 0.85);
+  const hemi = new THREE.HemisphereLight(0xfff8e6, 0xcfb892, 1.0);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xfff3db, 1.15);
+  const sun = new THREE.DirectionalLight(0xfff3db, 0.9);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -11.5;
@@ -511,7 +510,6 @@ export function initWorld(canvas, fxLayer, {
         tileMesh.receiveShadow = true;
         tileMesh.castShadow = true;
         tileMesh.userData = { kind: 'tile', x, y };
-        addInk(tileMesh, { soft: true });
         islandGroup.add(tileMesh);
         tilePickables.push(tileMesh);
 

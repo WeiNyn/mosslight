@@ -3,12 +3,12 @@ import { CROPS, STEP_H, tileHeight } from './content.js';
 import { rng32 } from './sketch.js';
 
 export const HALF = 4.5;
-export const INK_COLOR = 0x574a3c;
+export const INK_COLOR = 0x4b443b;
 
 function makeToonGradient() {
   const data = new Uint8Array([
-    188, 188, 188, 255,
-    226, 226, 226, 255,
+    172, 172, 172, 255,
+    222, 222, 222, 255,
     255, 255, 255, 255,
   ]);
   const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
@@ -43,14 +43,14 @@ export const GLOW_TEX = makeGlowTexture();
 export const INK_MAT = new THREE.LineBasicMaterial({
   color: INK_COLOR,
   transparent: true,
-  opacity: 0.42,
+  opacity: 0.30,
 });
 INK_MAT.userData = { shared: true };
 
 export const INK_SOFT_MAT = new THREE.LineBasicMaterial({
   color: INK_COLOR,
   transparent: true,
-  opacity: 0.25,
+  opacity: 0.16,
 });
 INK_SOFT_MAT.userData = { shared: true };
 
@@ -235,6 +235,19 @@ export function makeCottage3D(rand, mats, winMat, gridSize = 10) {
   win1.position.set(0.25, 0.38, 0.48);
   addInk(win1);
   group.add(win1);
+
+  const windowBox = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.07, 0.08), toonMat('#c9795d'));
+  windowBox.position.set(0.25, 0.23, 0.5);
+  addInk(windowBox, { soft: true });
+  group.add(windowBox);
+  for (let i = 0; i < 3; i++) {
+    const bloom = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.045, 0),
+      toonMat(i === 1 ? '#e7bc63' : '#e9a8b8'),
+    );
+    bloom.position.set(0.15 + i * 0.1, 0.29, 0.52);
+    group.add(bloom);
+  }
 
   const win2 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.22), winMat);
   win2.position.set(0.6, 0.38, 0.02);
@@ -972,14 +985,14 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
   if (type === 'barn') {
     const bw = level >= 3 ? 0.94 : level >= 2 ? 0.88 : 0.84;
     const bh = level >= 3 ? 0.68 : level >= 2 ? 0.62 : 0.56;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.72), baseMat('#c06a52'));
+    const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.72), baseMat('#c9795d'));
     body.position.y = 0.04 + bh * 0.5;
     body.castShadow = !ghost;
     body.receiveShadow = true;
     if (!ghost) addInk(body);
     group.add(body);
 
-    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.6, 0.44, 4), baseMat('#9c503d'));
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.6, 0.44, 4), baseMat('#a85845'));
     roof.rotation.y = Math.PI / 4;
     roof.scale.set(bw / 0.74, 1, 0.98);
     roof.position.y = bh + 0.25;
@@ -988,10 +1001,20 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
     group.add(roof);
     if (!ghost) snowCap = addSnowRoofCap(group, bh + 0.4, bw * 1.15, 0.88);
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.04), baseMat('#f4e7d0'));
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.04), baseMat('#f6ecdc'));
     door.position.set(0, 0.21, 0.37);
     if (!ghost) addInk(door);
     group.add(door);
+
+    if (!ghost) {
+      const braceMat = baseMat('#f6ecdc');
+      for (const rot of [-0.72, 0.72]) {
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.35, 0.02), braceMat);
+        brace.position.set(0, 0.21, 0.4);
+        brace.rotation.z = rot;
+        group.add(brace);
+      }
+    }
 
     const loft = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.04), ghost ? baseMat('#ffe28a') : winMat);
     loft.position.set(0, bh + 0.04, 0.34);
@@ -999,32 +1022,32 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
 
     // Lv2: Attached cylindrical grain silo
     if (level >= 2) {
-      const silo = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.78, 8), baseMat('#e6dcc6'));
+      const silo = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.78, 8), baseMat('#efe2c8'));
       silo.position.set(0.46, 0.43, -0.14);
       silo.castShadow = !ghost;
       if (!ghost) addInk(silo, { soft: true });
       group.add(silo);
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), baseMat('#b85c44'));
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), baseMat('#c9795d'));
       dome.position.set(0.46, 0.82, -0.14);
       if (!ghost) addInk(dome, { soft: true });
       group.add(dome);
     }
     // Lv3: Twin silo + roof cupola + front porch awning
     if (level >= 3) {
-      const silo2 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 0.72, 8), baseMat('#e6dcc6'));
+      const silo2 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 0.72, 8), baseMat('#efe2c8'));
       silo2.position.set(-0.46, 0.4, -0.14);
       silo2.castShadow = !ghost;
       if (!ghost) addInk(silo2, { soft: true });
       group.add(silo2);
-      const dome2 = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), baseMat('#b85c44'));
+      const dome2 = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), baseMat('#c9795d'));
       dome2.position.set(-0.46, 0.76, -0.14);
       if (!ghost) addInk(dome2, { soft: true });
       group.add(dome2);
-      const cupola = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.22), baseMat('#f4e7d0'));
+      const cupola = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.22), baseMat('#f6ecdc'));
       cupola.position.y = bh + 0.48;
       if (!ghost) addInk(cupola, { soft: true });
       group.add(cupola);
-      const cupRoof = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.14, 4), baseMat('#9c503d'));
+      const cupRoof = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.14, 4), baseMat('#a85845'));
       cupRoof.rotation.y = Math.PI / 4;
       cupRoof.position.y = bh + 0.64;
       group.add(cupRoof);
@@ -1038,14 +1061,14 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
       if (!ghost) addInk(base);
       group.add(base);
     }
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, th, 8), baseMat('#e8dbc4'));
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, th, 8), baseMat('#f0e3c7'));
     tower.position.y = 0.04 + th * 0.5;
     tower.castShadow = !ghost;
     tower.receiveShadow = true;
     if (!ghost) addInk(tower);
     group.add(tower);
 
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(level >= 3 ? 0.36 : 0.33, 0.4, 8), baseMat(level >= 3 ? '#b56c49' : '#9c7c58'));
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(level >= 3 ? 0.36 : 0.33, 0.4, 8), baseMat(level >= 3 ? '#b76f50' : '#9c7c58'));
     cap.position.y = th + 0.22;
     cap.castShadow = !ghost;
     if (!ghost) addInk(cap);
@@ -1070,7 +1093,7 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
       wing.castShadow = !ghost;
       if (!ghost) addInk(wing);
       group.add(wing);
-      const wingRoof = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.24, 4), baseMat('#b56c49'));
+      const wingRoof = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.24, 4), baseMat('#b76f50'));
       wingRoof.rotation.y = Math.PI / 4;
       wingRoof.position.set(0.36, 0.54, -0.08);
       group.add(wingRoof);
@@ -1411,7 +1434,7 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
     if (!ghost) snowCap = addSnowRoofCap(group, 0.04 + dh + 0.3, dw * 1.12, 0.82);
 
     if (level >= 2) {
-      const porch = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.38), baseMat('#e6dcc6'));
+      const porch = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.38), baseMat('#efe2c8'));
       porch.position.set(0.46, 0.2, -0.08);
       if (!ghost) addInk(porch, { soft: true });
       group.add(porch);
@@ -1693,7 +1716,7 @@ export function makeComboProp3D(id) {
     silo.castShadow = true;
     addInk(silo, { soft: true });
     g.add(silo);
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), toonMat('#c06a52'));
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), toonMat('#c9795d'));
     dome.position.set(-0.12, 0.56, 0);
     addInk(dome, { soft: true });
     g.add(dome);
@@ -1703,7 +1726,7 @@ export function makeComboProp3D(id) {
     addInk(cart, { soft: true });
     g.add(cart);
   } else if (id === 'flour') {
-    const table = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.18, 7), toonMat('#e8dbc4'));
+    const table = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.18, 7), toonMat('#f0e3c7'));
     table.position.y = 0.09;
     addInk(table, { soft: true });
     g.add(table);
@@ -1783,7 +1806,7 @@ export function makeComboProp3D(id) {
     addInk(bale, { soft: true });
     g.add(bale);
   } else if (id === 'butter') {
-    const cart = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.2), toonMat('#e8dbc4'));
+    const cart = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.2), toonMat('#f0e3c7'));
     cart.position.y = 0.11;
     addInk(cart, { soft: true });
     g.add(cart);
@@ -1876,7 +1899,7 @@ export function makePatchProp3D(cropKey, isAutumnNight) {
   const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.32, 0.04), toonMat('#8c6844'));
   post.position.y = 0.16;
   g.add(post);
-  const board = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.03), toonMat('#e8dbc4'));
+  const board = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.03), toonMat('#f0e3c7'));
   board.position.y = 0.3;
   addInk(board, { soft: true });
   g.add(board);
@@ -2031,7 +2054,7 @@ export function makeVillagerMesh(tunicColor, opts = {}) {
     fig.add(lanternMesh);
   }
   if (sack) {
-    const sackMesh = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), toonMat('#e8dbc4'));
+    const sackMesh = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), toonMat('#f0e3c7'));
     sackMesh.scale.set(0.9, 1.25, 0.9);
     sackMesh.position.set(-0.07, 0.2, -0.02);
     addInk(sackMesh, { soft: true });

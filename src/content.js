@@ -72,7 +72,7 @@ export const SLOTS = slotsForGrid(GRID_DEFAULT);
 export const BUILDING_MAX_LEVEL = 3;
 
 export const BUILDINGS = {
-  barn: { name: 'Barn', cost: 90, desc: 'Farmer tends & waters plots. Earns 3◎ each morning.', swatch: '#c06a52' },
+  barn: { name: 'Barn', cost: 90, desc: 'Farmer tends & waters plots. Earns 3◎ each morning.', swatch: '#c9795d' },
   mill: { name: 'Mill', cost: 140, desc: 'Crops grow 15% faster. Extra +5% on Hilltop.', swatch: '#d9c6ab' },
   bakery: { name: 'Bakery', cost: 180, desc: 'Harvest coins +20%.', swatch: '#e0b072' },
   coop: { name: 'Coop', cost: 110, desc: 'Chickens lay 6◎ each morning.', swatch: '#b98c65' },

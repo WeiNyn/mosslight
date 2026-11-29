@@ -29,13 +29,13 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
   const winter = seasonIdx === 3;
   const autumn = seasonIdx === 2;
 
-  const stoneMat = toonMat(winter ? '#dad7ce' : '#d5ccbc');
+  const stoneMat = toonMat(winter ? '#dad7ce' : '#d8cbb2');
   const woodMat = toonMat('#9c7c58');
   const darkWoodMat = toonMat('#6e553e');
-  const wallMat = toonMat('#f4e8d2');
-  const roofTerracotta = toonMat(winter ? '#d4a698' : autumn ? '#b56348' : '#c06a52');
+  const wallMat = toonMat('#f6ecdc');
+  const roofTerracotta = toonMat(winter ? '#d4a698' : '#c9795d');
   const roofSlate = toonMat(winter ? '#c8d6dc' : '#6f8594');
-  const roofSage = toonMat(winter ? '#cad8ce' : '#739464');
+  const roofSage = toonMat(winter ? '#cad8ce' : '#6f8f58');
   const goldMat = toonMat('#e2b84a');
 
   // Stone foundation pad (thicker at Lv 2+)
