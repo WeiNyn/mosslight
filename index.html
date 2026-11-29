@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Chill Farm — a cozy farm &amp; town diorama in your browser</title>
+<meta name="description" content="A tiny hand-drawn farm and hillside town diorama. Plant, water, build cottages and waterfalls, feed animals, watch the seasons turn." />
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+<canvas id="world"></canvas>
+<div class="paper-grain" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+<div class="fx-layer" id="fxlayer" aria-hidden="true"></div>
+
+<header class="hud hud-top">
+  <div class="card titlecard">
+    <div class="title-row">
+      <h1>Chill Farm</h1>
+      <span class="tier-badge" id="tierbadge">Homestead · 10×10</span>
+      <span class="badge" id="statusbadge" hidden></span>
+    </div>
+    <p><span id="season">Spring</span><span class="dot">·</span>Day <span id="day">1</span><span class="dot">·</span><span id="clock">morning</span><span class="dot">·</span><span id="weather">Clear</span></p>
+  </div>
+  <div class="top-right">
+    <div class="card coincard" title="Coins">
+      <span class="coin" aria-hidden="true">◎</span><span id="coins">40</span>
+    </div>
+    <div class="card camcontrols" role="group" aria-label="Camera, almanac, studio, and audio controls">
+      <button id="rotleft" type="button" title="Rotate left (Q)" aria-label="Rotate left">⟲</button>
+      <button id="rotright" type="button" title="Rotate right (E)" aria-label="Rotate right">⟳</button>
+      <button id="resetcam" type="button" title="Reset view (R)" aria-label="Reset camera">⌂</button>
+      <button id="almanacbtn" type="button" title="Farm Almanac (J)" aria-label="Farm Almanac">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span class="nav-dot" id="almanacdot" hidden></span>
+      </button>
+      <button id="photobtn" type="button" title="Photo mode (P)" aria-label="Photo mode">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      </button>
+      <button id="studiobtn" type="button" title="Farm Studio &amp; Presets (G)" aria-label="Farm Studio">✦</button>
+      <button id="musicbtn" type="button" title="Toggle music (N)" aria-label="Toggle music" aria-pressed="true">♫</button>
+      <button id="mutebtn" type="button" title="Toggle sound (M)" aria-label="Toggle sound" aria-pressed="false">♪</button>
+    </div>
+  </div>
+</header>
+
+<div class="eventtag" id="eventtag" hidden></div>
+<div class="modetag" id="modetag" hidden>
+  <span id="modetagtext"></span>
+  <button id="cancelbuild" type="button">Cancel</button>
+</div>
+
+<div class="hint" id="hint" role="status" aria-live="polite">Pick a seed, then click a plot. Click again to water.</div>
+
+<div class="tileinfo" id="tileinfo" hidden aria-hidden="true"></div>
+
+<div class="card inspector" id="inspector" hidden role="dialog" aria-label="Building inspector">
+  <div class="insp-head">
+    <div>
+      <div class="insp-title" id="insptitle"></div>
+      <div class="insp-sub" id="inspsub"></div>
+    </div>
+    <button class="insp-close" id="inspclose" type="button" aria-label="Close inspector">✕</button>
+  </div>
+  <div class="insp-desc" id="inspdesc"></div>
+  <div class="insp-meta" id="inspmeta"></div>
+  <div class="insp-extra" id="inspextra" hidden></div>
+  <div class="insp-actions">
+    <button id="inspupgrade" type="button">Upgrade</button>
+    <button id="inspstack" type="button" hidden>Stack Floor</button>
+    <button id="insprepair" type="button" hidden>Repair</button>
+    <button id="inspmove" type="button">Move</button>
+    <button class="danger" id="inspdemolish" type="button">Demolish</button>
+  </div>
+</div>
+
+<footer class="hud hud-bottom">
+  <div class="dock">
+    <div class="dock-top">
+      <div class="dock-tabs" id="docktabs" role="tablist" aria-label="Tool categories">
+        <button type="button" class="tab on" data-tab="farm" role="tab" aria-selected="true">Farm</button>
+        <button type="button" class="tab" data-tab="roads" role="tab" aria-selected="false">Roads</button>
+        <button type="button" class="tab" data-tab="decor" role="tab" aria-selected="false">Decor</button>
+        <button type="button" class="tab" data-tab="town" role="tab" aria-selected="false">Town</button>
+        <button type="button" class="tab" data-tab="terrain" role="tab" aria-selected="false">Terrain</button>
+      </div>
+      <button type="button" class="brushbtn" id="brushbtn" title="Drag-paint brush (B, or hold Shift)" aria-pressed="false">Brush</button>
+      <button type="button" class="brushbtn" id="undobtn" title="Undo (Cmd/Ctrl+Z)" disabled>↶</button>
+    </div>
+    <div class="seedbar" id="seedbar" role="toolbar" aria-label="Tools"></div>
+  </div>
+  <button class="card shopbtn" id="shopbtn" type="button">Shop</button>
+</footer>
+
+<div class="card photobar" id="photobar" hidden role="toolbar" aria-label="Live photo mode controls">
+  <div class="seg" id="phototime">
+    <button type="button" data-time="auto">Auto</button>
+    <button type="button" data-time="dawn">Dawn</button>
+    <button type="button" data-time="day">Day</button>
+    <button type="button" data-time="sunset">Sunset</button>
+    <button type="button" data-time="night">Night</button>
+  </div>
+  <div class="seg" id="photoweather">
+    <button type="button" data-weather="0">Clear</button>
+    <button type="button" data-weather="2">Rain</button>
+  </div>
+  <button type="button" class="photo-pause" id="photopause">Pause</button>
+  <button type="button" class="photo-snap" id="photosnap">Snap Postcard</button>
+  <button type="button" class="photo-exit" id="photoexit">Exit</button>
+</div>
+
+<div class="sheet" id="sheet" hidden>
+  <div class="card sheetcard" role="dialog" aria-modal="true" aria-labelledby="sheettitle">
+    <h2 id="sheettitle">Farm shop</h2>
+    <p class="sheetnote">Ring buildings stack, level up to Lv 3, and merge when placed as twins.</p>
+    <h3>Buildings</h3>
+    <ul id="buildlist"></ul>
+    <h3>Upgrades</h3>
+    <ul id="shoplist"></ul>
+    <h3>Twin merges</h3>
+    <ul id="mergelist"></ul>
+    <h3>Neighbour combos</h3>
+    <ul id="combolist"></ul>
+    <button class="closesheet" id="closebtn" type="button">Back to the farm</button>
+  </div>
+</div>
+
+<div class="sheet" id="almanacsheet" hidden>
+  <div class="card sheetcard" role="dialog" aria-modal="true" aria-labelledby="almanactitle">
+    <div class="almanac-head">
+      <div>
+        <h2 id="almanactitle">Farm Almanac</h2>
+        <p class="sheetnote" id="almanacsummary">Discoveries, friendly critters, and town letters.</p>
+      </div>
+    </div>
+    <div class="seg almanac-tabs" id="almanactabs" role="tablist">
+      <button type="button" class="on" data-atab="wonders" role="tab">Wonders</button>
+      <button type="button" data-atab="critters" role="tab">Critters</button>
+      <button type="button" data-atab="recipes" role="tab">Recipes</button>
+      <button type="button" data-atab="letters" role="tab">Letters</button>
+    </div>
+    <ul class="almanac-list" id="almanaclist"></ul>
+    <button class="closesheet" id="closealmanac" type="button">Back to the farm</button>
+  </div>
+</div>
+
+<div class="sheet" id="studiosheet" hidden>
+  <div class="card sheetcard" role="dialog" aria-modal="true" aria-labelledby="studiotitle">
+    <h2 id="studiotitle">Farm studio</h2>
+    <p class="sheetnote">Shape the snow globe, expand your island, or share your layout.</p>
+
+    <div class="studio-row">
+      <div>
+        <div class="up-name">Sandbox mode</div>
+        <div class="up-desc">Free seeds, decor, sculpting, town buildings &amp; upgrades.</div>
+      </div>
+      <button type="button" class="pillbtn" id="sandboxbtn" aria-pressed="false">Off</button>
+    </div>
+
+    <div class="studio-row studio-expand">
+      <div>
+        <div class="up-name">Island land · <span id="landsize">10×10</span></div>
+        <div class="up-desc" id="landdesc">Expand perimeter +2 tiles on all sides.</div>
+      </div>
+      <button type="button" class="pillbtn" id="expandlandbtn">Expand</button>
+    </div>
+
+    <div class="studio-row studio-expand">
+      <div>
+        <div class="up-name">Storm &amp; fire hazards</div>
+        <div class="up-desc">Allow random storms and fire outbreaks that can damage roofs.</div>
+      </div>
+      <button type="button" class="pillbtn on" id="hazardsbtn" aria-pressed="true">On</button>
+    </div>
+
+    <h3>Trigger island event</h3>
+    <div class="seg" id="eventgroup">
+      <button type="button" data-event="wedding">Wedding</button>
+      <button type="button" data-event="party">Party</button>
+      <button type="button" data-event="storm">Storm</button>
+      <button type="button" data-event="fire">Fire</button>
+    </div>
+
+    <h3>Time of day</h3>
+    <div class="seg" id="timegroup">
+      <button type="button" data-time="auto">Auto</button>
+      <button type="button" data-time="dawn">Dawn</button>
+      <button type="button" data-time="day">Day</button>
+      <button type="button" data-time="sunset">Sunset</button>
+      <button type="button" data-time="night">Night</button>
+    </div>
+
+    <h3>Weather &amp; pace</h3>
+    <div class="studio-split">
+      <div class="seg" id="weathergroup">
+        <button type="button" data-weather="auto">Auto</button>
+        <button type="button" data-weather="0">Clear</button>
+        <button type="button" data-weather="2">Rain</button>
+      </div>
+      <div class="seg" id="speedgroup">
+        <button type="button" data-speed="0">0×</button>
+        <button type="button" data-speed="1">1×</button>
+        <button type="button" data-speed="2">2×</button>
+      </div>
+    </div>
+
+    <h3>Grow a farm</h3>
+    <ul class="presetlist" id="presetlist"></ul>
+
+    <h3>Share &amp; reset</h3>
+    <div class="sharebox">
+      <div class="share-btns">
+        <button type="button" id="copylink">Copy link</button>
+        <button type="button" id="copyshare">Copy code</button>
+        <button type="button" id="loadshare">Load</button>
+        <button type="button" class="danger" id="resetfarm">New farm</button>
+      </div>
+      <textarea id="shareinput" rows="2" placeholder="Paste a share code or link here to load a farm..."></textarea>
+    </div>
+
+    <button class="closesheet" id="closestudio" type="button">Back to the farm</button>
+  </div>
+</div>
+
+<div class="sheet" id="postcardsheet" hidden>
+  <div class="card sheetcard postcardcard" role="dialog" aria-modal="true" aria-labelledby="postcardtitle">
+    <h2 id="postcardtitle">Farm postcard</h2>
+    <p class="sheetnote">A quiet snapshot from your terraced island.</p>
+    <div class="postcard-wrap">
+      <img id="postcardimg" alt="Farm postcard preview" />
+    </div>
+    <div class="postcard-controls">
+      <input id="postcardcaption" type="text" maxlength="60" placeholder="Custom caption (optional)..." />
+      <label class="framecheck"><input type="checkbox" id="postcardframe" checked /> Paper frame &amp; stamp</label>
+    </div>
+    <div class="postcard-actions">
+      <button type="button" class="primary" id="downloadpostcard">Download PNG</button>
+      <button type="button" id="closepostcard">Close</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

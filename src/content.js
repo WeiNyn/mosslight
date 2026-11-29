@@ -1,0 +1,582 @@
+export const GRID = 10;
+export const GRID_DEFAULT = 10;
+export const GRID_SIZES = [10, 12, 14, 16];
+export const GRID_MAX = 16;
+export const LAND_EXPAND_COSTS = { 10: 140, 12: 260, 14: 420 };
+export const MAX_HEIGHT = 10;
+export const MAX_FLOORS = 5;
+export const FLOOR_STACK_COST = 24;
+export const REPAIR_COST = 15;
+export const SEED_PACK_QTY = 5;
+export const FEED_PACK_QTY = 5;
+export const STACKABLE_TOWN_TYPES = ['block', 'cottage'];
+export const ROAD_TYPES = ['path', 'road_cobble', 'road_dirt', 'road_boardwalk', 'road_brick'];
+
+export const CROPS = {
+  carrot: {
+    name: 'Carrot', cost: 5, value: 14, growMs: 55000,
+    fruit: '#e2823c', leaf: '#6d9b46', kind: 'root',
+  },
+  wheat: {
+    name: 'Wheat', cost: 10, value: 26, growMs: 90000,
+    fruit: '#dcc072', leaf: '#8aa85a', kind: 'stalk',
+  },
+  berry: {
+    name: 'Berries', cost: 14, value: 38, growMs: 130000,
+    fruit: '#d4535f', leaf: '#5d8f43', kind: 'bush',
+  },
+  pumpkin: {
+    name: 'Pumpkin', cost: 22, value: 60, growMs: 190000,
+    fruit: '#e78a2e', leaf: '#6b9946', kind: 'gourd',
+  },
+  sun: {
+    name: 'Sunflower', cost: 30, value: 86, growMs: 260000,
+    fruit: '#e9c34a', leaf: '#6a9a45', kind: 'flower',
+  },
+};
+
+export const CROP_ORDER = ['carrot', 'wheat', 'berry', 'pumpkin', 'sun'];
+
+export const UPGRADES = {
+  well: { name: 'Old Well', cost: 120, desc: 'Watering also reaches the 8 plots around it.' },
+  sprinkler: { name: 'Sprinkler', cost: 260, desc: 'Plots stay damp twice as long.' },
+  scarecrow: { name: 'Scarecrow', cost: 420, desc: 'Winter no longer slows your crops down.' },
+  barrel: { name: 'Rain Barrel', cost: 180, desc: 'Rain soaks plots twice as deep.' },
+};
+
+export const SEASONS = [
+  { name: 'Spring', grass: ['#d2e2b2', '#c4d79f'], soil: '#bb9670', tint: null },
+  { name: 'Summer', grass: ['#cadd9d', '#bfd491'], soil: '#c19872', tint: { c: '#ffcf7a', a: 0.07 } },
+  { name: 'Autumn', grass: ['#d9cda2', '#cdbf94'], soil: '#b98c65', tint: { c: '#f0a862', a: 0.09 } },
+  { name: 'Winter', grass: ['#e6e8e0', '#dbdfd7'], soil: '#a8a294', tint: { c: '#b7cfe0', a: 0.16 } },
+];
+
+export const WEATHER = [
+  { name: 'Clear' }, { name: 'Cloudy' }, { name: 'Rain' },
+];
+
+export function slotsForGrid(gridSize = GRID_DEFAULT) {
+  const n = gridSize;
+  const span = (n - 1.6) / 3;
+  const out = [];
+  for (let i = 0; i < 4; i++) out.push([Number((i * span).toFixed(2)), -1.3]);
+  for (let i = 0; i < 4; i++) out.push([n + 0.3, Number((0.8 + i * span).toFixed(2))]);
+  for (let i = 0; i < 4; i++) out.push([Number(((3 - i) * span).toFixed(2)), n + 0.1]);
+  for (let i = 0; i < 4; i++) out.push([-1.3, Number((0.8 + (3 - i) * span).toFixed(2))]);
+  return out;
+}
+
+// Ring slots around the field, ordered clockwise. Neighbouring slots form combos & twin merges.
+export const SLOTS = slotsForGrid(GRID_DEFAULT);
+
+export const BUILDING_MAX_LEVEL = 3;
+
+export const BUILDINGS = {
+  barn: { name: 'Barn', cost: 90, desc: 'Farmer tends & waters plots. Earns 3◎ each morning.', swatch: '#c06a52' },
+  mill: { name: 'Mill', cost: 140, desc: 'Crops grow 15% faster. Extra +5% on Hilltop.', swatch: '#d9c6ab' },
+  bakery: { name: 'Bakery', cost: 180, desc: 'Harvest coins +20%.', swatch: '#e0b072' },
+  coop: { name: 'Coop', cost: 110, desc: 'Chickens lay 6◎ each morning.', swatch: '#b98c65' },
+  apiary: { name: 'Apiary', cost: 130, desc: 'Bees boost harvest coins +10% & lay 4◎ honey each morning.', swatch: '#e6be53' },
+  greenhouse: { name: 'Greenhouse', cost: 220, desc: 'Crops grow 15% faster in Winter and Rain.', swatch: '#9bc9be' },
+  dairy: { name: 'Dairy Shed', cost: 160, desc: 'Cows & sheep graze outside. Earns 7◎ each morning.', swatch: '#e8dfd1' },
+  orchard: { name: 'Cider Press', cost: 200, desc: 'Harvest coins +15% & earns 5◎ each morning.', swatch: '#a95f4a' },
+  boathouse: { name: 'Pond Shed', cost: 120, desc: 'Lowland plots hold water 20% longer & earns 4◎ each morning.', swatch: '#7fa4b5' },
+  belltower: { name: 'Bell Gazebo', cost: 240, desc: 'Boosts neighbouring buildings +25% & harvests +10%.', swatch: '#d79b3f' },
+};
+
+export const BUILDING_ORDER = [
+  'barn', 'coop', 'apiary', 'mill', 'dairy', 'boathouse', 'bakery', 'orchard', 'greenhouse', 'belltower',
+];
+
+export function upgradeCost(type, level) {
+  const def = BUILDINGS[type];
+  if (!def || level >= BUILDING_MAX_LEVEL) return 0;
+  return Math.round(def.cost * (level === 1 ? 0.85 : 1.35));
+}
+
+export const TOWN_BUILDINGS = {
+  cottage: {
+    name: 'Cottage', cost: 30, income: 2, stackable: true, maxFloors: 3, swatch: '#d88464',
+    desc: 'Cozy lane home (+2◎/floor). Links into Rowhouses, stacks up to 3 floors & gains a chalet balcony on hills.',
+  },
+  block: {
+    name: 'Stack House', cost: 34, income: 3, stackable: true, maxFloors: 5, swatch: '#d99173',
+    desc: 'LittleCity-style house (+3◎/floor). Click again to stack up to 5 floors; auto-joins & bridges neighbours.',
+  },
+  stall: {
+    name: 'Market Stall', cost: 40, income: 3, coinBonus: 0.05, swatch: '#e8a84a',
+    desc: 'Striped booth (+5% harvests & +3◎/morning). Links into a Market Bazaar.',
+  },
+  fountain: {
+    name: 'Town Plaza', cost: 45, income: 2, swatch: '#98b8c4',
+    desc: 'Stone fountain (+2◎/morning). Links paths, keeps nearby crops damp & gathers townsfolk.',
+  },
+  playground: {
+    name: 'Playground', cost: 50, income: 4, swatch: '#e59d4a',
+    desc: 'Swings, slide & carousel (+4◎/morning). Draws kids & sparks joyful village parties.',
+  },
+  cafe: {
+    name: 'Tea Café', cost: 55, income: 5, swatch: '#c98f6d',
+    desc: 'Terrace café with awning (+5◎/morning). Draws strolling villagers.',
+  },
+  shop: {
+    name: 'Village Shop', cost: 65, income: 5, coinBonus: 0.08, swatch: '#8aa478',
+    desc: 'Bay-window general store (+8% harvests & +5◎/morning).',
+  },
+  seedstore: {
+    name: 'Seed Silo', cost: 75, income: 3, swatch: '#c7a465',
+    desc: 'Store seeds inside; farmers auto-plant empty plots & auto-harvest ripe crops!',
+  },
+  feeder: {
+    name: 'Feed Barn', cost: 70, income: 5, swatch: '#b88856',
+    desc: 'Stock animal feed to auto-feed livestock (+30% morning coins) & attract pigs, ponies, goats & alpacas.',
+  },
+  firehouse: {
+    name: 'Fire Station', cost: 85, income: 4, swatch: '#c95648',
+    desc: 'Village firehouse (+4◎/morning). Sends a firefighter to extinguish fires & speeds repairs.',
+  },
+  inn: {
+    name: 'Cozy Inn', cost: 85, income: 8, swatch: '#b86d58',
+    desc: 'Half-timber inn (+8◎/morning). Brings extra townsfolk to your lanes.',
+  },
+  harbor: {
+    name: 'Harbor', cost: 90, income: 8, swatch: '#6d9bb5',
+    desc: 'Coastal quay (+8◎/morning). Launches fishing boats & sailboats around your island.',
+  },
+  chapel: {
+    name: 'Hill Chapel', cost: 95, income: 7, swatch: '#d5ccbc',
+    desc: 'Stone chapel (+7◎/morning, +2◎ per nearby house). Becomes Mountain Sanctuary at h≥6.',
+  },
+  church: {
+    name: 'Town Church', cost: 115, income: 9, swatch: '#e6dfd1',
+    desc: 'Stone sanctuary (+9◎/morning, +2◎ per nearby house). Hosts Island Weddings; becomes Cathedral at Lv 3.',
+  },
+  tower: {
+    name: 'Clocktower', cost: 110, income: 6, growthBonus: 0.10, swatch: '#a79b8a',
+    desc: 'Landmark (+10% crop growth & +6◎/morning). Becomes Summit Lighthouse at h≥6.',
+  },
+  townhall: {
+    name: 'Town Hall', cost: 130, income: 10, swatch: '#c77c64',
+    desc: 'Civic hall (+10◎/morning, boosts all town income +15%). Brings extra townsfolk.',
+  },
+  port: {
+    name: 'Trade Port', cost: 145, income: 12, coinBonus: 0.10, swatch: '#587c94',
+    desc: 'Island dockyard (+10% harvests & +12◎/morning). Welcomes Cargo Ships delivering trade bonuses.',
+  },
+};
+
+export const TOWN_BUILDING_ORDER = [
+  'cottage', 'block', 'stall', 'fountain', 'playground', 'cafe', 'shop',
+  'seedstore', 'feeder', 'firehouse', 'inn', 'harbor', 'chapel', 'church',
+  'tower', 'townhall', 'port',
+];
+
+export function townUpgradeCost(type, level) {
+  const def = TOWN_BUILDINGS[type];
+  if (!def || level >= BUILDING_MAX_LEVEL) return 0;
+  return level === 1 ? Math.round(def.cost * 0.8) : Math.round(def.cost * 1.25);
+}
+
+export const SETTLEMENT_TIERS = [
+  { min: 0, name: 'Homestead' },
+  { min: 3, name: 'Hamlet' },
+  { min: 7, name: 'Village' },
+  { min: 14, name: 'Market Town' },
+  { min: 24, name: 'Hillside Town' },
+  { min: 34, name: 'Island Port' },
+  { min: 48, name: 'Grand Isle' },
+];
+
+export const MERGES = {
+  barn: { name: 'Grand Homestead', desc: 'Twin Barns share haylofts: +8◎ each morning & +5% growth.' },
+  mill: { name: 'Twin Windmills', desc: 'Linked sails catch crosswinds: +12% crop growth.' },
+  bakery: { name: 'Village Bakehouse', desc: 'Twin ovens double aroma: +18% harvest coins.' },
+  coop: { name: 'Clucking Row', desc: 'Shared chicken run: +10◎ morning eggs.' },
+  apiary: { name: 'Golden Apiary', desc: 'Twin hives hum in unison: +10◎ morning honey & +8% coins.' },
+  greenhouse: { name: 'Botanical Conservatory', desc: 'Glass gallery: +12% growth in all seasons.' },
+  dairy: { name: 'Pasture Creamery', desc: 'Extra cows & creamery cart: +12◎ each morning.' },
+  orchard: { name: 'Cider Hall', desc: 'Twin presses: +15% harvest coins & +6◎ morning.' },
+  boathouse: { name: 'Riverside Pier', desc: 'Twin docks: all plots hold water 15% longer.' },
+  belltower: { name: 'Town Belfry', desc: 'Resonant chimes: +15% harvest coins & +10◎ morning.' },
+};
+
+export const COMBOS = {
+  flour: { name: 'Flour & Crumb', needs: ['mill', 'bakery'], desc: 'Bakery bonus rises by +15%.' },
+  grain: { name: 'Grain Route', needs: ['barn', 'mill'], desc: 'Mill growth bonus rises by +10%.' },
+  flock: { name: 'Happy Flock', needs: ['barn', 'coop'], desc: 'Coops earn +6◎ extra each morning.' },
+  nectar: { name: 'Sweet Nectar', needs: ['apiary', 'greenhouse'], desc: 'Apiaries earn +4◎ morning & +5% harvest coins.' },
+  orchard: { name: 'Honey Loaves', needs: ['apiary', 'bakery'], desc: 'Bakery earns +8◎ extra each morning.' },
+  pasture: { name: 'Pasture Meadow', needs: ['barn', 'dairy'], desc: 'Dairy earns +8◎ extra each morning.' },
+  butter: { name: 'Butter & Bread', needs: ['dairy', 'bakery'], desc: 'Harvest coins +15% & +5◎ morning.' },
+  cider: { name: 'Warm Cider', needs: ['orchard', 'bakery'], desc: 'Harvest coins +15% & +6◎ morning.' },
+  chime: { name: 'Harvest Chime', needs: ['belltower', 'mill'], desc: 'Crops grow 12% faster.' },
+};
+
+export const DECORS = {
+  path: { name: 'Stone Path', cost: 4, isRoad: true, swatch: '#d6c8ae', desc: 'Auto-links into stepping-stone lanes & stairs.' },
+  road_cobble: { name: 'Cobble Street', cost: 6, isRoad: true, swatch: '#b8b2a6', desc: 'Curbed town cobblestone road. Auto-links lanes, stairs & bridges.' },
+  road_dirt: { name: 'Dirt Trail', cost: 3, isRoad: true, swatch: '#b9936a', desc: 'Rustic packed-earth country trail for meadows & fields.' },
+  road_boardwalk: { name: 'Boardwalk', cost: 7, isRoad: true, swatch: '#a67b52', desc: 'Timber plank walkway with bollards. Perfect for coasts & brooks.' },
+  road_brick: { name: 'Brick Avenue', cost: 8, isRoad: true, swatch: '#b86a56', desc: 'Warm brick town avenue for rowhouses & plazas.' },
+  flowerbed: { name: 'Flowerbed', cost: 8, desc: 'Pollinators boost adjacent crop harvests +8% (up to +24%).' },
+  tree: { name: 'Fruit Tree', cost: 14, desc: 'Seasonal shade & blossoms. Invites deer & birds.' },
+  pine: { name: 'Pine Tree', cost: 14, desc: 'Evergreen alpine pine dusted with snow in Winter.' },
+  palm: { name: 'Palm Tree', cost: 16, desc: 'Coastal island palm swaying in the sea breeze.' },
+  hedge: { name: 'Garden Hedge', cost: 7, desc: 'Manicured boxwood hedge that auto-links along lanes.' },
+  fence_wood: { name: 'Picket Fence', cost: 5, desc: 'Charming wooden paddock fence that auto-links corners.' },
+  lantern: { name: 'Lamp Post', cost: 10, desc: 'Casts a warm golden pool at dusk & night.' },
+  campfire: { name: 'Campfire', cost: 14, desc: 'Crackling hearth fire that warms the night & gathers villagers.' },
+  bench: { name: 'Bench', cost: 12, desc: 'A resting spot where villagers & cats linger.' },
+  picnic: { name: 'Picnic Spot', cost: 16, desc: 'Checkered blanket & timber table where villagers gather.' },
+  gazebo: { name: 'Flower Arch', cost: 18, desc: 'Vine-draped timber arch (+6% adjacent crop harvest bonus).' },
+  statue: { name: 'Stone Statue', cost: 20, desc: 'Carved island birdbath & monument for town squares.' },
+  well_decor: { name: 'Stone Well', cost: 18, desc: 'Village wishing well that keeps adjacent crops damp.' },
+  boulder: { name: 'Mossy Rocks', cost: 6, desc: 'Coastal boulders & ferns for cliffs and shorelines.' },
+  signpost: { name: 'Signpost', cost: 8, desc: 'Lantern-hung wooden trail signpost.' },
+  haystack: { name: 'Haystack', cost: 9, desc: 'Stacked golden hay bales for rustic meadows.' },
+  brook: { name: 'Brook', cost: 16, desc: 'Streams keep plots damp & tumble into waterfalls on cliffs.' },
+  bridge: { name: 'Footbridge', cost: 16, desc: 'Arched timber bridge where a road crosses a brook.' },
+};
+
+export const ROAD_ORDER = ['path', 'road_cobble', 'road_dirt', 'road_boardwalk', 'road_brick'];
+
+export const DECOR_ORDER = [
+  'flowerbed', 'tree', 'pine', 'palm', 'hedge', 'fence_wood',
+  'lantern', 'campfire', 'bench', 'picnic', 'gazebo', 'statue',
+  'well_decor', 'boulder', 'signpost', 'haystack', 'brook',
+];
+
+export const WONDERS = {
+  waterfall: { name: 'Terrace Waterfall', hint: 'Lead a Brook down a raised terrace step.', desc: 'Sparkling cascade tumbling over the stone lip.' },
+  bridge: { name: 'Timber Footbridge', hint: 'Place any Road onto a Brook (or Brook onto a Road).', desc: 'Arched wooden crossing linking lanes over water.' },
+  pond: { name: 'Lotus Pond', hint: 'Arrange 2×2 Brook tiles together.', desc: 'Moss-rimmed pool dotted with lily pads & blossoms.' },
+  square: { name: 'Town Square', hint: 'Arrange 2×2 Road tiles together.', desc: 'Cobblestone courtyard where lanterns & market awnings appear.' },
+  grove: { name: 'Orchard Grove', hint: 'Plant 2×2 Fruit Trees together.', desc: 'Shaded picnic clearing beneath seasonal boughs.' },
+  gate: { name: 'Open Fence Gate', hint: 'Run any Road to the border of the field.', desc: 'A welcoming timber archway linking field and ring.' },
+  rowhouse: { name: 'Lane Rowhouses', hint: 'Place 2 or more Cottages or Stack Houses side-by-side.', desc: 'Joined gables sharing cozy timber trim (+2◎/morning).' },
+  bazaar: { name: 'Market Bazaar', hint: 'Place 2 Market Stalls together, or beside a Town Square.', desc: 'Festive pennants fluttering over bustling stalls.' },
+  sanctuary: { name: 'Mountain Sanctuary', hint: 'Build a Hill Chapel at elevation 6 or higher.', desc: 'Highland chapel spire overlooking the valley.' },
+  lighthouse: { name: 'Summit Lighthouse', hint: 'Build a Clocktower at elevation 6 or higher.', desc: 'Warm rotating lantern beacon sweeping the night sky.' },
+  jackolantern: { name: "Harvest Jack-o'-Lantern", hint: 'Grow a 2×2 Pumpkin patch in Autumn evening or night.', desc: 'Glowing autumn gourd warming the dusk.' },
+  summit: { name: 'Cloud Summit', hint: 'Raise any plot up to Summit height 9 or 10.', desc: 'Snow-kissed alpine terrace towering above the farm.' },
+  skyline: { name: 'Island Skyline', hint: 'Stack a Stack House 4 or more floors high.', desc: 'Multi-story LittleCity block rising above the lanes.' },
+  seaport: { name: 'Maritime Seaport', hint: 'Build both a Harbor and a Trade Port.', desc: 'Bustling island anchorage welcoming boats and cargo ships.' },
+  cathedral: { name: 'Grand Cathedral', hint: 'Upgrade a Town Church or Hill Chapel to Lv 3.', desc: 'Twin-spired island sanctuary ringing across the waves.' },
+  autofarm: { name: 'Automated Homestead', hint: 'Build both a Seed Silo and a Feed Barn.', desc: 'Farmers auto-plant & harvest while livestock stay fed.' },
+};
+
+export const WONDER_ORDER = [
+  'waterfall', 'bridge', 'pond', 'square', 'grove', 'gate',
+  'rowhouse', 'bazaar', 'sanctuary', 'lighthouse', 'jackolantern', 'summit',
+  'skyline', 'seaport', 'cathedral', 'autofarm',
+];
+
+export const LETTERS = {
+  first_bridge: { name: 'Crossing the Stream', from: 'Miller Pip', desc: 'Build a Footbridge where a Road meets a Brook.', reward: 40 },
+  first_waterfall: { name: 'Sound of Falling Water', from: 'Gardener Fern', desc: 'Create a Terrace Waterfall by guiding a Brook off a raised step.', reward: 50 },
+  build_village: { name: 'A Growing Village', from: 'Mayor Alder', desc: 'Reach 7 total buildings across your farm ring and town lanes.', reward: 75 },
+  high_overlook: { name: 'Above the Clouds', from: 'Watchman Wren', desc: 'Place any building or road on a Highland terrace (height 6+).', reward: 60 },
+  expand_island: { name: 'Wider Horizons', from: 'Cartographer Reed', desc: 'Expand your island land to 12×12 or larger.', reward: 80 },
+  combo_craft: { name: 'Good Neighbours', from: 'Baker Oat', desc: 'Trigger any ring Neighbour Combo or Twin Merge.', reward: 65 },
+  critter_friend: { name: 'Meadow Friends', from: 'Shepherd Clover', desc: 'Greet or feed at least 4 different animal species.', reward: 55 },
+  sunset_card: { name: 'Wish You Were Here', from: 'Postmaster Finch', desc: 'Snap a farm postcard in Photo Mode.', reward: 45 },
+  harbor_master: { name: 'Harbor Master', from: 'Captain Tide', desc: 'Build a Harbor or Trade Port to welcome boats and ships.', reward: 70 },
+  sky_builder: { name: 'Upward Bound', from: 'Mason Lark', desc: 'Stack any Stack House or Cottage to 3 or more floors.', reward: 65 },
+  auto_steward: { name: 'Helping Hands', from: 'Steward Oat', desc: 'Build a Seed Silo or Feed Barn to automate your farm.', reward: 60 },
+};
+
+export const LETTER_ORDER = [
+  'first_bridge', 'first_waterfall', 'build_village', 'high_overlook',
+  'expand_island', 'combo_craft', 'critter_friend', 'sunset_card',
+  'harbor_master', 'sky_builder', 'auto_steward',
+];
+
+export const ANIMALS = {
+  duck: { name: 'Pond Duck', kind: 'farm', desc: 'Loves splashing around the lily pads.' },
+  chicken: { name: 'Coop Hen', kind: 'farm', desc: 'Pecks merrily outside the chicken coop.' },
+  cow: { name: 'Pasture Cow', kind: 'farm', desc: 'Grazes peacefully around the Dairy Shed.' },
+  sheep: { name: 'Woolly Sheep', kind: 'farm', desc: 'Fluffy friend roaming the barn meadow.' },
+  pig: { name: 'Meadow Piggy', kind: 'farm', desc: 'Trots happily near the Barn & Feed Barn.' },
+  horse: { name: 'Island Pony', kind: 'farm', desc: 'Canters along country lanes and meadows.' },
+  goat: { name: 'Hillside Goat', kind: 'farm', desc: 'Sure-footed climber who loves high terraces.' },
+  goose: { name: 'Harbor Goose', kind: 'farm', desc: 'Waddles between brooks, docks, and ponds.' },
+  alpaca: { name: 'Woolly Alpaca', kind: 'farm', desc: 'Fluffy companion drawn to stocked Feed Barns.' },
+  dog: { name: 'Farm Pup', kind: 'farm', desc: 'Follows the farmer and greets every click.' },
+  cat: { name: 'Porch Cat', kind: 'farm', desc: 'Naps by the cottage and sunny benches.' },
+  bird: { name: 'Fence Sparrow', kind: 'wild', desc: 'Flits along the wooden rails.' },
+  seagull: { name: 'Island Gull', kind: 'wild', desc: 'Soars over the ocean shore and harbor docks.' },
+  turtle: { name: 'Pond Turtle', kind: 'wild', desc: 'Suns on stones beside brooks and ponds.' },
+  rabbit: { name: 'Meadow Bunny', kind: 'wild', desc: 'Wild rabbit nibbling near berries & flowers.' },
+  deer: { name: 'Woodland Deer', kind: 'wild', desc: 'Visits quiet orchards at dawn and dusk.' },
+  fox: { name: 'Autumn Fox', kind: 'wild', desc: 'Trots along the outer meadow at dusk.' },
+  frog: { name: 'Lily Frog', kind: 'wild', desc: 'Rests on pond pads and leaps with a splash.' },
+};
+
+export const EVENTS = {
+  market: { name: 'Market day', desc: 'Harvest coins +25%.' },
+  festival: { name: 'Harvest festival', desc: 'Harvest coins +50%.' },
+  wedding: { name: 'Island Wedding', desc: 'Joyful bells at the church! +35% harvest coins & gift bonus.', kind: 'celebration' },
+  party: { name: 'Village Party', desc: 'Music, lanterns & dancing! +20% harvest coins.', kind: 'celebration' },
+  storm: { name: 'Island Storm', desc: 'Heavy squalls & lightning! Watch for roof damage.', kind: 'hazard' },
+  fire: { name: 'Fire Outbreak!', desc: 'Click the flames to douse them before damage spreads!', kind: 'hazard' },
+};
+
+export const PRESETS = {
+  homestead: {
+    name: 'Terraced Homestead',
+    desc: 'Balanced cottage farm with path, brook, and friendly combos.',
+    gridSize: 10,
+    day: 2,
+    timeMode: 'day',
+    weatherOverride: null,
+    upgrades: { well: true, barrel: true },
+    buildings: {
+      0: { type: 'barn', level: 2 },
+      1: { type: 'mill', level: 2 },
+      2: { type: 'bakery', level: 1 },
+      15: { type: 'coop', level: 1 },
+      4: { type: 'boathouse', level: 1 },
+    },
+    decors: [
+      [0, 0, 'tree'], [0, 1, 'path'], [1, 1, 'path'], [2, 1, 'path'], [3, 1, 'path'],
+      [4, 1, 'lantern'], [5, 1, 'bench'], [1, 4, 'flowerbed'], [2, 4, 'flowerbed'],
+      [8, 0, 'brook'], [8, 1, 'brook'], [8, 2, 'brook'], [7, 2, 'brook'],
+      [5, 8, 'lantern'], [6, 8, 'bench'],
+    ],
+    crops: [
+      [1, 2, 'carrot', 1], [2, 2, 'carrot', 1], [1, 3, 'carrot', 0.85], [2, 3, 'carrot', 0.9],
+      [4, 3, 'wheat', 1], [5, 3, 'wheat', 1], [4, 4, 'wheat', 0.78], [5, 4, 'wheat', 0.85],
+      [3, 6, 'berry', 1], [4, 6, 'berry', 0.6], [6, 5, 'sun', 0.92], [7, 5, 'sun', 0.75],
+    ],
+  },
+  autumn: {
+    name: 'Autumn Pumpkin Hollow',
+    desc: 'Golden dusk patches, lanterns, cider hall & glowing gourds.',
+    gridSize: 10,
+    day: 8,
+    timeMode: 'sunset',
+    weatherOverride: 0,
+    upgrades: { well: true, sprinkler: true },
+    buildings: {
+      1: { type: 'orchard', level: 2 },
+      2: { type: 'orchard', level: 2 },
+      3: { type: 'bakery', level: 2 },
+      14: { type: 'barn', level: 1 },
+      13: { type: 'dairy', level: 2 },
+    },
+    decors: [
+      [0, 0, 'tree'], [9, 0, 'tree'], [0, 9, 'tree'], [9, 9, 'tree'],
+      [3, 3, 'lantern'], [6, 3, 'lantern'], [3, 6, 'lantern'], [6, 6, 'lantern'],
+      [4, 4, 'path'], [5, 4, 'path'], [4, 5, 'bench'], [5, 5, 'flowerbed'],
+    ],
+    crops: [
+      [1, 1, 'pumpkin', 1], [2, 1, 'pumpkin', 1], [1, 2, 'pumpkin', 1], [2, 2, 'pumpkin', 1],
+      [7, 1, 'pumpkin', 1], [8, 1, 'pumpkin', 1], [7, 2, 'pumpkin', 1], [8, 2, 'pumpkin', 1],
+      [1, 7, 'wheat', 1], [2, 7, 'wheat', 1], [1, 8, 'wheat', 0.9], [2, 8, 'wheat', 0.9],
+      [7, 7, 'sun', 1], [8, 7, 'sun', 1], [7, 8, 'sun', 0.8], [8, 8, 'sun', 0.8],
+    ],
+  },
+  windmills: {
+    name: 'Hilltop Windmills',
+    desc: 'High terrace twin windmills, dairy meadow, and stone trails.',
+    gridSize: 10,
+    day: 4,
+    timeMode: 'auto',
+    weatherOverride: null,
+    upgrades: { well: true, sprinkler: true, scarecrow: true },
+    buildings: {
+      0: { type: 'mill', level: 3 },
+      1: { type: 'mill', level: 3 },
+      2: { type: 'belltower', level: 2 },
+      15: { type: 'barn', level: 2 },
+      14: { type: 'dairy', level: 2 },
+      13: { type: 'dairy', level: 1 },
+    },
+    heights: [
+      [0, 0, 2], [1, 0, 2], [2, 0, 2], [3, 0, 2], [0, 1, 2], [1, 1, 2], [2, 1, 2],
+      [7, 1, 0], [8, 1, 0], [9, 1, 0], [8, 2, 0], [9, 2, 0],
+    ],
+    decors: [
+      [0, 2, 'path'], [1, 2, 'path'], [2, 2, 'path'], [3, 2, 'path'], [4, 2, 'path'],
+      [4, 3, 'lantern'], [5, 2, 'bench'], [6, 2, 'tree'],
+      [8, 0, 'brook'], [8, 1, 'brook'], [8, 2, 'brook'], [8, 3, 'brook'],
+    ],
+    crops: [
+      [1, 4, 'wheat', 1], [2, 4, 'wheat', 1], [1, 5, 'wheat', 1], [2, 5, 'wheat', 1],
+      [4, 5, 'wheat', 1], [5, 5, 'wheat', 1], [4, 6, 'wheat', 0.8], [5, 6, 'wheat', 0.8],
+      [6, 7, 'carrot', 1], [7, 7, 'carrot', 0.7], [7, 8, 'sun', 1], [8, 8, 'sun', 0.9],
+    ],
+  },
+  blossom: {
+    name: 'Spring Blossom Garden',
+    desc: 'Flowerbeds, twin apiaries, greenhouse & winding brook.',
+    gridSize: 10,
+    day: 1,
+    timeMode: 'day',
+    weatherOverride: 0,
+    upgrades: { well: true, barrel: true },
+    buildings: {
+      1: { type: 'apiary', level: 2 },
+      2: { type: 'apiary', level: 2 },
+      3: { type: 'greenhouse', level: 2 },
+      8: { type: 'bakery', level: 2 },
+      9: { type: 'coop', level: 2 },
+    },
+    decors: [
+      [1, 1, 'tree'], [8, 8, 'tree'], [2, 7, 'tree'],
+      [3, 2, 'flowerbed'], [4, 2, 'flowerbed'], [5, 2, 'flowerbed'],
+      [3, 5, 'flowerbed'], [4, 5, 'bench'], [5, 5, 'lantern'],
+      [6, 0, 'brook'], [6, 1, 'brook'], [6, 2, 'brook'], [6, 3, 'brook'], [7, 3, 'brook'],
+      [2, 3, 'path'], [2, 4, 'path'], [3, 4, 'path'],
+    ],
+    crops: [
+      [3, 3, 'berry', 1], [4, 3, 'berry', 1], [3, 4, 'sun', 1], [4, 4, 'sun', 1],
+      [5, 3, 'carrot', 1], [5, 4, 'sun', 0.85], [7, 5, 'berry', 0.9], [7, 6, 'berry', 1],
+    ],
+  },
+  town: {
+    name: 'Hillside Market Town',
+    desc: '12×12 terraced mountain, cascading waterfall, footbridge, town square & lighthouse.',
+    gridSize: 12,
+    day: 5,
+    timeMode: 'sunset',
+    weatherOverride: 0,
+    upgrades: { well: true, sprinkler: true, barrel: true },
+    buildings: {
+      0: { type: 'mill', level: 2 },
+      1: { type: 'bakery', level: 2 },
+      2: { type: 'belltower', level: 2 },
+      15: { type: 'barn', level: 2 },
+    },
+    heights: [
+      [0, 0, 7], [1, 0, 7], [2, 0, 6], [3, 0, 5], [4, 0, 4], [5, 0, 2],
+      [0, 1, 7], [1, 1, 6], [2, 1, 6], [3, 1, 4], [4, 1, 3], [5, 1, 2],
+      [0, 2, 5], [1, 2, 5], [2, 2, 4], [3, 2, 3], [4, 2, 2],
+      [0, 3, 4], [1, 3, 4], [2, 3, 3], [3, 3, 2],
+      [0, 4, 3], [1, 4, 2], [2, 4, 2],
+      [9, 0, 0], [10, 0, 0], [11, 0, 0], [10, 1, 0], [11, 1, 0], [10, 2, 0], [11, 2, 0],
+    ],
+    townBuildings: [
+      [1, 1, 'tower', 3],
+      [2, 1, 'chapel', 2],
+      [4, 4, 'cottage', 2],
+      [5, 4, 'cottage', 1],
+      [6, 4, 'cafe', 2],
+      [4, 7, 'stall', 2],
+      [5, 7, 'stall', 1],
+      [7, 6, 'shop', 2],
+      [7, 5, 'inn', 2],
+      [5, 5, 'fountain', 2],
+    ],
+    decors: [
+      [2, 0, 'brook'], [3, 0, 'brook'], [3, 1, 'brook'], [3, 2, 'brook'],
+      [3, 3, 'brook'], [3, 4, 'brook'], [3, 5, 'bridge'], [3, 6, 'brook'],
+      [3, 7, 'brook'], [2, 7, 'brook'], [2, 8, 'brook'],
+      [4, 5, 'path'], [4, 6, 'path'], [5, 6, 'path'], [6, 5, 'path'], [6, 6, 'path'],
+      [2, 5, 'path'], [1, 5, 'path'], [0, 5, 'path'],
+      [6, 7, 'path'], [6, 8, 'path'], [6, 9, 'path'], [6, 10, 'path'], [6, 11, 'path'],
+      [4, 3, 'lantern'], [7, 4, 'lantern'], [7, 7, 'bench'], [5, 8, 'flowerbed'],
+      [0, 8, 'tree'], [1, 8, 'tree'], [0, 9, 'tree'], [1, 9, 'tree'],
+    ],
+    crops: [
+      [8, 7, 'wheat', 1], [9, 7, 'wheat', 1], [8, 8, 'wheat', 0.9], [9, 8, 'wheat', 0.9],
+      [8, 9, 'pumpkin', 1], [9, 9, 'pumpkin', 0.85], [10, 8, 'carrot', 1], [10, 9, 'sun', 0.92],
+    ],
+  },
+  island: {
+    name: 'Coastal Harbor Isle',
+    desc: '12×12 island port with stacked LittleCity blocks, church, playground, harbor & auto-farm.',
+    gridSize: 12,
+    day: 3,
+    timeMode: 'day',
+    weatherOverride: 0,
+    upgrades: { well: true, sprinkler: true, barrel: true },
+    buildings: {
+      0: { type: 'barn', level: 3 },
+      1: { type: 'mill', level: 3 },
+      2: { type: 'bakery', level: 2 },
+      4: { type: 'boathouse', level: 3 },
+      14: { type: 'dairy', level: 2 },
+      15: { type: 'belltower', level: 2 },
+    },
+    heights: [
+      [0, 0, 6], [1, 0, 6], [2, 0, 5], [3, 0, 4], [4, 0, 2],
+      [0, 1, 6], [1, 1, 5], [2, 1, 4], [3, 1, 3], [4, 1, 2],
+      [0, 2, 4], [1, 2, 4], [2, 2, 3], [3, 2, 2],
+      [9, 0, 0], [10, 0, 0], [11, 0, 0], [9, 1, 0], [10, 1, 0], [11, 1, 0],
+      [10, 2, 0], [11, 2, 0], [10, 3, 0], [11, 3, 0],
+    ],
+    townBuildings: [
+      [1, 1, 'tower', 3],
+      [2, 1, 'church', 3],
+      [4, 3, 'block', 2, 4],
+      [5, 3, 'block', 2, 3],
+      [6, 3, 'block', 1, 2],
+      [4, 5, 'block', 2, 3],
+      [6, 5, 'block', 2, 4],
+      [5, 6, 'townhall', 2],
+      [7, 5, 'playground', 2],
+      [7, 6, 'cafe', 2],
+      [10, 1, 'port', 2],
+      [10, 2, 'harbor', 2],
+      [3, 6, 'firehouse', 2],
+      [2, 7, 'seedstore', 2],
+      [1, 7, 'feeder', 2],
+      [5, 4, 'fountain', 2],
+    ],
+    decors: [
+      [4, 4, 'road_cobble'], [5, 4, 'road_cobble'], [6, 4, 'road_cobble'],
+      [7, 4, 'road_cobble'], [8, 4, 'road_cobble'], [9, 4, 'road_boardwalk'],
+      [10, 4, 'road_boardwalk'], [11, 4, 'road_boardwalk'],
+      [3, 4, 'road_brick'], [3, 5, 'road_brick'], [4, 6, 'road_brick'],
+      [3, 7, 'road_dirt'], [3, 8, 'road_dirt'], [4, 8, 'road_dirt'],
+      [9, 2, 'road_boardwalk'], [9, 3, 'road_boardwalk'],
+      [0, 3, 'pine'], [0, 4, 'pine'], [1, 3, 'pine'],
+      [9, 5, 'palm'], [11, 5, 'palm'], [11, 7, 'palm'],
+      [8, 6, 'campfire'], [8, 7, 'picnic'], [6, 7, 'gazebo'],
+      [0, 8, 'haystack'], [0, 9, 'fence_wood'], [1, 9, 'fence_wood'], [2, 9, 'fence_wood'],
+      [8, 1, 'brook'], [8, 2, 'brook'], [8, 3, 'brook'],
+    ],
+    crops: [
+      [4, 9, 'wheat', 1], [5, 9, 'wheat', 1], [4, 10, 'carrot', 1], [5, 10, 'carrot', 0.8],
+      [6, 9, 'pumpkin', 1], [7, 9, 'sun', 0.9], [6, 10, 'berry', 1], [7, 10, 'sun', 1],
+    ],
+  },
+};
+
+export const PRESET_ORDER = ['homestead', 'autumn', 'windmills', 'blossom', 'town', 'island'];
+
+export const DAY_MS = 240000;
+export const SEASON_DAYS = 3;
+export const WATER_MS = 150000;
+export const RAIN_PER_DAY = 2.4;
+export const COMPOST_COST = 8;
+export const COMPOST_GAIN = 0.45;
+export const SCULPT_COST = 4;
+export const FEED_COST = 4;
+export const FEED_DURATION_MS = 180000;
+export const HARVEST_FERT_COST = 0.28;
+export const MIN_FERT = 0.25;
+export const START_COINS = 40;
+
+export const STEP_H = 0.34;
+
+export function tileHeight(x, y, gridSize = GRID_DEFAULT) {
+  if (x + y <= 4) return 2;
+  if (x >= gridSize - 3 && y <= 3) return 0;
+  return 1;
+}
+
+export function slotHeight(slotId) {
+  if (slotId === 0 || slotId === 1 || slotId === 14 || slotId === 15) return 2;
+  if (slotId >= 3 && slotId <= 5) return 0;
+  return 1;
+}
+
+export function heightLabel(h) {
+  if (h <= 0) return 'Lowland';
+  if (h <= 2) return 'Terrace';
+  if (h <= 5) return 'Hillside';
+  if (h <= 8) return 'Highland';
+  return 'Summit';
+}

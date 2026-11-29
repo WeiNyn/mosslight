@@ -1,0 +1,1029 @@
+import * as THREE from '../vendor/three.module.min.js';
+import {
+  gridOf, hasBuilding, hasTownBuilding, maxTownBuildingLevel, tileElev,
+  totalBuildingCount, totalStoredSeeds,
+} from './game.js';
+import { makeAnimalMesh, makeBirdMesh, makeVillagerMesh } from './meshes.js';
+
+function lerpExp(a, b, rate, dtSec) {
+  return a + (b - a) * (1 - Math.exp(-dtSec * rate));
+}
+
+export function initLivingWorld({
+  worldGroup,
+  pondCenter,
+  fencePerches,
+  slotVisuals,
+  gridToWorld,
+  surfaceY,
+  spawnFx,
+  onAutoWater,
+  onAutoPlant,
+  onAutoHarvest,
+  onAutoFeed,
+  onFireExtinguished,
+  onEncounterTip,
+  gridSize = 10,
+}) {
+  const livingGroup = new THREE.Group();
+  worldGroup.add(livingGroup);
+
+  const bounds = {
+    gridSize,
+    pondCenter: pondCenter.clone(),
+    fencePerches: [...fencePerches],
+    slotVisuals,
+  };
+
+  const pickables = [];
+  const villagerPickables = [];
+  const animalRegistry = new Map();
+  const villagerRegistry = new Map();
+  let nextAnimalId = 1;
+  let nextVillagerId = 1;
+
+  function registerAnimal(entry) {
+    const id = `a${nextAnimalId++}`;
+    entry.id = id;
+    entry.hitbox.userData = {
+      kind: 'animal',
+      id,
+      species: entry.species,
+      isWild: entry.isWild,
+    };
+    pickables.push(entry.hitbox);
+    animalRegistry.set(id, entry);
+    return entry;
+  }
+
+  function registerVillager(entry) {
+    const id = `v${nextVillagerId++}`;
+    entry.id = id;
+    if (entry.hitbox) {
+      entry.hitbox.userData = {
+        kind: 'villager',
+        id,
+        name: entry.name,
+        role: entry.role,
+        outfit: entry.outfit,
+      };
+      villagerPickables.push(entry.hitbox);
+    }
+    villagerRegistry.set(id, entry);
+    return entry;
+  }
+
+  function makePastureSpots(n) {
+    return [
+      [-1.4, n * 0.32], [-1.4, n * 0.62],
+      [n + 0.4, n * 0.32], [n + 0.4, n * 0.65],
+      [n * 0.35, n + 0.3], [n * 0.65, n + 0.3],
+    ];
+  }
+
+  let pastureSpots = makePastureSpots(bounds.gridSize);
+  let cottageHome = gridToWorld(-1.2, -0.5, 2.5, bounds.gridSize);
+
+  /* --------------------------------------------------------------- duck */
+  const duckMesh = makeAnimalMesh('duck');
+  duckMesh.group.position.set(bounds.pondCenter.x, -0.055, bounds.pondCenter.z);
+  livingGroup.add(duckMesh.group);
+  const duck = registerAnimal({
+    ...duckMesh,
+    species: 'duck',
+    isWild: false,
+    hopUntil: 0,
+  });
+
+  /* -------------------------------------------------------------- frogs */
+  function makeFrogPads(pc) {
+    return [
+      new THREE.Vector3(pc.x - 0.36, -0.03, pc.z + 0.34),
+      new THREE.Vector3(pc.x + 0.35, -0.03, pc.z - 0.38),
+    ];
+  }
+  const frogs = makeFrogPads(bounds.pondCenter).map((padPos, i) => {
+    const m = makeAnimalMesh('frog');
+    m.group.position.copy(padPos);
+    m.group.rotation.y = i * 2.2;
+    livingGroup.add(m.group);
+    return registerAnimal({
+      ...m,
+      species: 'frog',
+      isWild: true,
+      basePos: padPos.clone(),
+      hopUntil: 0,
+    });
+  });
+
+  /* ------------------------------------------------------- roaming animals */
+  function makeRoamer(species, isWild, startX, startZ, speed) {
+    const m = makeAnimalMesh(species);
+    m.group.position.set(startX, 0, startZ);
+    livingGroup.add(m.group);
+    return registerAnimal({
+      ...m,
+      species,
+      isWild,
+      x: startX,
+      z: startZ,
+      y: 0,
+      tx: startX,
+      tz: startZ,
+      wait: 0.5 + Math.random() * 1.5,
+      speed,
+      hopUntil: 0,
+      feedTarget: null,
+      feedUntil: 0,
+    });
+  }
+
+  const dog = makeRoamer('dog', false, cottageHome.x + 0.6, cottageHome.z + 0.4, 1.35);
+  const cat = makeRoamer('cat', false, cottageHome.x - 0.4, cottageHome.z + 0.5, 0.85);
+
+  const cows = [0, 1, 2].map((i) => {
+    const [gx, gy] = pastureSpots[i % pastureSpots.length];
+    const p = gridToWorld(gx, gy, 1, bounds.gridSize);
+    const c = makeRoamer('cow', false, p.x, p.z, 0.55);
+    c.group.visible = false;
+    return c;
+  });
+
+  const sheep = [0, 1, 2].map((i) => {
+    const [gx, gy] = pastureSpots[(i + 2) % pastureSpots.length];
+    const p = gridToWorld(gx, gy, 1, bounds.gridSize);
+    const s = makeRoamer('sheep', false, p.x, p.z, 0.65);
+    s.group.visible = false;
+    return s;
+  });
+
+  const pigs = [0, 1].map((i) => {
+    const [gx, gy] = pastureSpots[(i + 1) % pastureSpots.length];
+    const p = gridToWorld(gx, gy, 1, bounds.gridSize);
+    const pg = makeRoamer('pig', false, p.x, p.z, 0.72);
+    pg.group.visible = false;
+    return pg;
+  });
+
+  const horses = [0, 1].map((i) => {
+    const [gx, gy] = pastureSpots[(i + 3) % pastureSpots.length];
+    const p = gridToWorld(gx, gy, 1, bounds.gridSize);
+    const h = makeRoamer('horse', false, p.x, p.z, 1.05);
+    h.group.visible = false;
+    return h;
+  });
+
+  const goats = [0, 1].map((i) => {
+    const p = gridToWorld(i, 1, 2, bounds.gridSize);
+    const gt = makeRoamer('goat', false, p.x, p.z, 0.78);
+    gt.group.visible = false;
+    return gt;
+  });
+
+  const geese = [0, 1].map((i) => {
+    const p = gridToWorld(bounds.gridSize - 0.4, i * 1.4, 0, bounds.gridSize);
+    const gs = makeRoamer('goose', false, p.x, p.z, 0.68);
+    gs.group.visible = false;
+    return gs;
+  });
+
+  const alpacas = [0, 1].map((i) => {
+    const [gx, gy] = pastureSpots[(i + 4) % pastureSpots.length];
+    const p = gridToWorld(gx, gy, 1, bounds.gridSize);
+    const al = makeRoamer('alpaca', false, p.x, p.z, 0.62);
+    al.group.visible = false;
+    return al;
+  });
+
+  const turtles = [0, 1].map((i) => {
+    const p = gridToWorld(bounds.gridSize - 0.5, 0.4 + i * 0.8, 0, bounds.gridSize);
+    const tu = makeRoamer('turtle', true, p.x, p.z, 0.25);
+    tu.group.visible = false;
+    return tu;
+  });
+
+  const rabbits = [0, 1].map((i) => {
+    const n = bounds.gridSize;
+    const p = gridToWorld(i === 0 ? 1.5 : n - 1.5, i === 0 ? n + 0.2 : 1.5, 1, n);
+    return makeRoamer('rabbit', true, p.x, p.z, 1.1);
+  });
+
+  const deerStart = gridToWorld(-1.5, bounds.gridSize - 1.2, 1, bounds.gridSize);
+  const deer = makeRoamer('deer', true, deerStart.x, deerStart.z, 0.78);
+  deer.group.visible = false;
+
+  const foxStart = gridToWorld(bounds.gridSize - 0.2, bounds.gridSize - 0.2, 1, bounds.gridSize);
+  const fox = makeRoamer('fox', true, foxStart.x, foxStart.z, 1.18);
+  fox.group.visible = false;
+
+  /* ---------------------------------------------------------- seagulls */
+  const seagulls = [0, 1, 2].map((i) => {
+    const m = makeAnimalMesh('seagull');
+    livingGroup.add(m.group);
+    return registerAnimal({
+      ...m,
+      species: 'seagull',
+      isWild: true,
+      angle: i * 2.1,
+      radiusOff: 1.4 + i * 1.3,
+      alt: 2.6 + i * 0.45,
+      speed: 0.42 + i * 0.08,
+      hopUntil: 0,
+    });
+  });
+
+  /* -------------------------------------------------------- fence birds */
+  const birdColors = ['#d4535f', '#7da8c9', '#e6be53', '#a87d52'];
+  const birds = birdColors.map((col, idx) => {
+    const mesh = makeBirdMesh(col);
+    const postIdx = (idx * 7) % Math.max(1, bounds.fencePerches.length);
+    const p = bounds.fencePerches[postIdx] || new THREE.Vector3();
+    mesh.group.position.copy(p);
+    const hitbox = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 6, 5),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    hitbox.position.y = 0.08;
+    mesh.group.add(hitbox);
+    livingGroup.add(mesh.group);
+    return registerAnimal({
+      ...mesh,
+      hitbox,
+      species: 'bird',
+      isWild: true,
+      postIdx,
+      flying: false,
+      from: p.clone(),
+      to: p.clone(),
+      flightT0: 0,
+      flightDur: 900,
+      nextHop: 3000 + idx * 1700,
+    });
+  });
+
+  function sendBirdFlying(bird, now) {
+    if (!bounds.fencePerches.length) return;
+    let nextIdx = Math.floor(Math.random() * bounds.fencePerches.length);
+    if (nextIdx === bird.postIdx) nextIdx = (nextIdx + 3) % bounds.fencePerches.length;
+    bird.from.copy(bird.group.position);
+    bird.to.copy(bounds.fencePerches[nextIdx]);
+    bird.postIdx = nextIdx;
+    bird.flying = true;
+    bird.flightT0 = now;
+    bird.flightDur = 750 + Math.random() * 450;
+  }
+
+  function disturbBirds(worldPos) {
+    const now = performance.now();
+    for (const bird of birds) {
+      if (bird.flying) continue;
+      if (bird.group.position.distanceTo(worldPos) < 2.6) {
+        sendBirdFlying(bird, now);
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------- villagers */
+  function makeVillager(spec) {
+    const mesh = makeVillagerMesh(spec.color, spec);
+    const v = registerVillager({
+      ...mesh,
+      ...spec,
+      y: spec.y ?? 0.36,
+      tx: spec.x,
+      tz: spec.z,
+      wait: spec.wait ?? 0.8,
+      speed: spec.speed ?? 0.9,
+      seated: false,
+      fishing: false,
+      carryingSeeds: false,
+      hopUntil: 0,
+      chatUntil: 0,
+      chatCooldown: 0,
+      chatPartner: null,
+      autoTimer: spec.autoTimer ?? 5,
+      pendingTask: null,
+    });
+    v.group.position.set(v.x, v.y, v.z);
+    if (spec.hiddenInitially) v.group.visible = false;
+    livingGroup.add(v.group);
+    return v;
+  }
+
+  const villagers = [
+    makeVillager({
+      name: 'Fern', role: 'gardener', outfit: 'gardener', color: '#6f9658',
+      hatColor: '#dfc074', accentColor: '#e9a8b8', lantern: true, rod: true,
+      x: cottageHome.x, z: cottageHome.z, y: cottageHome.y, speed: 0.95,
+    }),
+    makeVillager({
+      name: 'Oat', role: 'farmer', outfit: 'farmer', color: '#6f8ea3',
+      hatColor: '#d9b568', accentColor: '#7d9c53', lantern: true,
+      x: 0, z: -5.2, speed: 1.08, autoTimer: 4, hiddenInitially: true,
+    }),
+    makeVillager({
+      name: 'Pip', role: 'farmhand', outfit: 'farmer', color: '#b57b52',
+      hatColor: '#cfa75c', accentColor: '#d4535f', lantern: true,
+      x: -2, z: -5.2, speed: 1.12, autoTimer: 6, hiddenInitially: true,
+    }),
+    makeVillager({
+      name: 'Clara', role: 'townsfolk', outfit: 'noble', color: '#d88464',
+      accentColor: '#9f4e5d', minBuildings: 2, lantern: true,
+      x: -1, z: 0, speed: 0.84, hiddenInitially: true,
+    }),
+    makeVillager({
+      name: 'Baker Brioche', role: 'townsfolk', outfit: 'baker', color: '#fbf6ea',
+      accentColor: '#d4535f', minBuildings: 4, unlockTypes: ['bakery', 'cafe'], lantern: true,
+      x: 2, z: 1, speed: 0.88, hiddenInitially: true,
+    }),
+    makeVillager({
+      name: 'Sailor Sam', role: 'townsfolk', outfit: 'sailor', color: '#f6f3ea',
+      accentColor: '#466b91', minBuildings: 6, unlockTypes: ['harbor', 'port', 'boathouse'], lantern: true,
+      x: 3, z: -2, speed: 0.92, hiddenInitially: true,
+    }),
+    makeVillager({
+      name: 'Milo', role: 'child', outfit: 'child', color: '#e59d4a',
+      accentColor: '#5b82a6', minBuildings: 5, unlockTypes: ['playground'], lantern: true,
+      x: 1, z: 2, speed: 1.15, hiddenInitially: true,
+    }),
+    makeVillager({
+      name: 'Lina', role: 'child', outfit: 'child', color: '#e9a8b8',
+      accentColor: '#7d9c53', minBuildings: 9, unlockTypes: ['playground'], lantern: true,
+      x: 2, z: 2, speed: 1.12, hiddenInitially: true,
+    }),
+    makeVillager({
+      name: 'Mayor Alder', role: 'townsfolk', outfit: 'noble', color: '#5d6d7e',
+      accentColor: '#d79b3f', minBuildings: 10, unlockTypes: ['townhall'], lantern: true,
+      x: 0, z: 1, speed: 0.82, hiddenInitially: true,
+    }),
+    makeVillager({
+      name: 'Nora', role: 'townsfolk', outfit: 'casual', color: '#84a98c',
+      hatColor: '#b98c65', accentColor: '#e2823c', minBuildings: 12, lantern: true,
+      x: -2, z: 2, speed: 0.86, hiddenInitially: true,
+    }),
+    makeVillager({
+      name: 'Theo', role: 'townsfolk', outfit: 'casual', color: '#8f8ba8',
+      hatColor: '#a67b52', accentColor: '#e9c34a', minBuildings: 16, lantern: true,
+      x: 2, z: -1, speed: 0.9, hiddenInitially: true,
+    }),
+  ];
+
+  const firefighter = makeVillager({
+    name: 'Chief Blaze', role: 'firefighter', outfit: 'firefighter', color: '#c94a3f',
+    accentColor: '#f2c84b', x: 0, z: 0, speed: 1.75, hiddenInitially: true,
+  });
+  const bride = makeVillager({
+    name: 'Rose', role: 'wedding', outfit: 'bride', color: '#fbf7f2',
+    accentColor: '#e9a8b8', x: 0, z: 0, speed: 0.78, hiddenInitially: true,
+  });
+  const groom = makeVillager({
+    name: 'Leo', role: 'wedding', outfit: 'groom', color: '#3a4252',
+    accentColor: '#d4535f', x: 0.4, z: 0, speed: 0.78, hiddenInitially: true,
+  });
+
+  const courier = {
+    ...makeVillagerMesh('#d49a58', { outfit: 'casual', sack: true }),
+    t: 0,
+    dir: 1,
+  };
+  courier.group.visible = false;
+  livingGroup.add(courier.group);
+
+  function syncBounds(next) {
+    bounds.gridSize = next.gridSize;
+    bounds.pondCenter.copy(next.pondCenter);
+    bounds.fencePerches = [...next.fencePerches];
+    bounds.slotVisuals = next.slotVisuals;
+    pastureSpots = makePastureSpots(bounds.gridSize);
+    cottageHome = gridToWorld(-1.2, -0.5, 2.5, bounds.gridSize);
+
+    const newPads = makeFrogPads(bounds.pondCenter);
+    frogs.forEach((f, i) => {
+      f.basePos.copy(newPads[i]);
+    });
+    birds.forEach((bird, idx) => {
+      const pIdx = (idx * 7) % Math.max(1, bounds.fencePerches.length);
+      bird.postIdx = pIdx;
+      bird.flying = false;
+      if (bounds.fencePerches[pIdx]) bird.group.position.copy(bounds.fencePerches[pIdx]);
+    });
+  }
+
+  /* ------------------------------------------------------- interactions */
+  function tossFeed(worldPos, now) {
+    spawnFx('puff', worldPos, { color: '#ecd07a' });
+    const list = [dog, cat, ...cows, ...sheep, ...pigs, ...horses, ...goats, ...geese, ...alpacas, ...rabbits];
+    for (const a of list) {
+      if (!a.group.visible) continue;
+      a.feedTarget = { x: worldPos.x + (Math.random() - 0.5) * 0.7, z: worldPos.z + (Math.random() - 0.5) * 0.7 };
+      a.feedUntil = now + 5500;
+      a.hopUntil = now + 1200;
+    }
+    duck.hopUntil = now + 1200;
+    spawnFx('text', worldPos, { text: '♥' });
+  }
+
+  function interactAnimal(id, now) {
+    const a = animalRegistry.get(id);
+    if (!a) return null;
+    if (a.species === 'bird') {
+      sendBirdFlying(a, now);
+    } else if (a.species === 'frog' || a.species === 'duck' || a.species === 'turtle' || a.species === 'seagull') {
+      a.hopUntil = now + 750;
+      spawnFx('ring', a.group.position);
+    } else {
+      a.hopUntil = now + 800;
+      if (a.isWild && a.species === 'rabbit') {
+        const half = (bounds.gridSize - 1) / 2 + 0.8;
+        const ang = Math.random() * Math.PI * 2;
+        a.tx = Math.max(-half, Math.min(half, a.x + Math.cos(ang) * 1.4));
+        a.tz = Math.max(-half, Math.min(half, a.z + Math.sin(ang) * 1.4));
+      }
+    }
+    spawnFx('text', a.group.position, { text: a.isWild ? '♪' : '♥' });
+    return {
+      species: a.species,
+      isWild: a.isWild,
+      worldPos: a.group.position.clone(),
+    };
+  }
+
+  function interactVillager(id, now) {
+    const v = villagerRegistry.get(id);
+    if (!v) return null;
+    v.hopUntil = now + 800;
+    const greetings = ['☀', '♥', '♪', '✦'];
+    spawnFx('text', v.group.position, { text: greetings[Math.floor(Math.random() * greetings.length)] });
+    return {
+      name: v.name,
+      role: v.role,
+      outfit: v.outfit,
+      worldPos: v.group.position.clone(),
+    };
+  }
+
+  function updateRoamer(a, state, now, dtSec, pickTarget) {
+    if (!a.group.visible) return;
+    if (a.feedTarget && now < a.feedUntil) {
+      a.tx = a.feedTarget.x;
+      a.tz = a.feedTarget.z;
+    } else {
+      a.feedTarget = null;
+    }
+
+    const dx = a.tx - a.x;
+    const dz = a.tz - a.z;
+    const dist = Math.hypot(dx, dz);
+    let bob = 0;
+
+    if (dist > 0.08) {
+      const sp = a.feedTarget ? a.speed * 1.35 : a.speed;
+      const step = Math.min(dist, sp * dtSec);
+      a.x += (dx / dist) * step;
+      a.z += (dz / dist) * step;
+      a.group.rotation.y = Math.atan2(dx, dz);
+      bob = Math.abs(Math.sin(now / 150 + a.x)) * (a.species === 'rabbit' ? 0.09 : 0.03);
+    } else if (dtSec > 0) {
+      a.wait -= dtSec;
+      if (a.wait <= 0) {
+        a.wait = 1.8 + Math.random() * 2.6;
+        const next = pickTarget();
+        a.tx = next.x;
+        a.tz = next.z;
+      }
+    }
+
+    if (now < a.hopUntil) {
+      bob += Math.abs(Math.sin((a.hopUntil - now) / 110)) * 0.14;
+    }
+
+    const ty = surfaceY(state, a.x, a.z);
+    a.y = dtSec > 0 ? lerpExp(a.y, ty, 12, dtSec) : ty;
+    a.group.position.set(a.x, a.y + bob, a.z);
+
+    if (a.parts?.tail) {
+      const wagSp = now < a.hopUntil || a.feedTarget ? 18 : 6;
+      a.parts.tail.rotation.z = Math.sin((now / 1000) * wagSp) * 0.35;
+    }
+    if (a.parts?.head && dist <= 0.08) {
+      a.parts.head.rotation.x = Math.max(0, Math.sin(now / 900 + a.x)) * 0.25;
+    }
+  }
+
+  /* -------------------------------------------------------------- update */
+  function update(state, now, rawDtSec, { t, night, season, rainy, pairs, evObj }) {
+    const effSpeed = state.speed === 0 ? 0 : state.speed === 2 ? 2 : 1;
+    const dtSec = rawDtSec * effSpeed;
+    const N = gridOf(state);
+
+    const bList = Object.entries(state.buildings || {});
+    const hasBarn = bList.some(([, b]) => b && b.type === 'barn');
+    const barnMaxLvl = bList.filter(([, b]) => b && b.type === 'barn').reduce((m, [, b]) => Math.max(m, b.level || 1), 0);
+    const dairyCount = bList.filter(([, b]) => b && b.type === 'dairy').length;
+    const dairyLvls = bList.filter(([, b]) => b && b.type === 'dairy').reduce((s, [, b]) => s + (b.level || 1), 0);
+    const hasSeedStore = hasTownBuilding(state, 'seedstore');
+    const seedStoreLvl = maxTownBuildingLevel(state, 'seedstore');
+    const hasFeeder = hasTownBuilding(state, 'feeder');
+    const feederLvl = maxTownBuildingLevel(state, 'feeder');
+    const hasHarbor = hasTownBuilding(state, 'harbor') || hasTownBuilding(state, 'port');
+    const totalB = totalBuildingCount(state);
+
+    const cowCount = Math.min(3, dairyCount > 0 ? Math.max(1, Math.floor((dairyLvls + 1) / 2)) : 0);
+    const sheepCount = Math.min(3, (hasBarn ? 1 : 0) + dairyCount);
+    const pigCount = Math.min(2, (hasBarn ? 1 : 0) + (hasFeeder ? 1 : 0));
+    const horseCount = Math.min(2, (barnMaxLvl >= 2 || hasFeeder || totalB >= 6) ? (hasFeeder && barnMaxLvl >= 2 ? 2 : 1) : 0);
+    const hasHighland = state.tiles.some((ti, idx) => tileElev(state, idx % N, Math.floor(idx / N)) >= 2);
+    const goatCount = Math.min(2, hasHighland && (hasBarn || hasFeeder || totalB >= 4) ? (hasFeeder ? 2 : 1) : 0);
+    const brookCount = state.tiles.filter((ti) => ti.decor === 'brook' || ti.decor === 'bridge').length;
+    const gooseCount = Math.min(2, (brookCount >= 2 || hasHarbor || hasBuilding(state, 'boathouse')) ? 2 : 0);
+    const alpacaCount = Math.min(2, feederLvl >= 2 ? 2 : (hasFeeder || dairyCount >= 2 ? 1 : 0));
+    const turtleCount = Math.min(2, (brookCount >= 1 || hasBuilding(state, 'boathouse')) ? 2 : 0);
+
+    cows.forEach((c, i) => { c.group.visible = i < cowCount; });
+    sheep.forEach((s, i) => { s.group.visible = i < sheepCount; });
+    pigs.forEach((pg, i) => { pg.group.visible = i < pigCount; });
+    horses.forEach((h, i) => { h.group.visible = i < horseCount; });
+    goats.forEach((gt, i) => { gt.group.visible = i < goatCount; });
+    geese.forEach((gs, i) => { gs.group.visible = i < gooseCount; });
+    alpacas.forEach((al, i) => { al.group.visible = i < alpacaCount; });
+    turtles.forEach((tu, i) => { tu.group.visible = !rainy && i < turtleCount; });
+
+    const treeDecorCount = state.tiles.filter((tile) => tile.decor === 'tree' || tile.decor === 'pine').length;
+    const flowerCount = state.tiles.filter((tile) => tile.decor === 'flowerbed').length;
+    const isDawnOrDusk = (t >= 0.14 && t <= 0.28) || (t >= 0.68 && t <= 0.86);
+    deer.group.visible = !rainy && (isDawnOrDusk || treeDecorCount >= 2);
+    fox.group.visible = !rainy && (season === 2 || t >= 0.68 || t <= 0.2);
+
+    // Seagulls circling the island
+    for (const gull of seagulls) {
+      gull.group.visible = !rainy;
+      if (!gull.group.visible) continue;
+      gull.angle += dtSec * gull.speed;
+      const rad = N * 0.5 + gull.radiusOff;
+      const gx = Math.cos(gull.angle) * rad;
+      const gz = Math.sin(gull.angle) * rad;
+      const nx = Math.cos(gull.angle + 0.05) * rad;
+      const nz = Math.sin(gull.angle + 0.05) * rad;
+      const hop = now < gull.hopUntil ? Math.sin((gull.hopUntil - now) / 100) * 0.25 : 0;
+      gull.group.position.set(gx, gull.alt + Math.sin(now / 700 + gull.angle) * 0.18 + hop, gz);
+      gull.group.rotation.y = Math.atan2(nx - gx, nz - gz);
+      const flap = Math.sin(now / 140 + gull.angle * 3) * 0.35;
+      if (gull.parts.lw) gull.parts.lw.rotation.z = flap;
+      if (gull.parts.rw) gull.parts.rw.rotation.z = -flap;
+    }
+
+    // Duck
+    const dtDuck = now / 2200;
+    const duckX = bounds.pondCenter.x + Math.sin(dtDuck) * 0.42;
+    const duckZ = bounds.pondCenter.z + Math.sin(dtDuck * 2) * 0.24;
+    const ddx = Math.cos(dtDuck) * 0.42;
+    const ddz = Math.cos(dtDuck * 2) * 0.48;
+    const duckHop = now < duck.hopUntil ? Math.abs(Math.sin((duck.hopUntil - now) / 110)) * 0.14 : 0;
+    duck.group.position.set(duckX, -0.055 + Math.sin(now / 450) * 0.008 + duckHop, duckZ);
+    duck.group.rotation.y = Math.atan2(-ddz, ddx);
+
+    // Frogs
+    frogs.forEach((f, i) => {
+      const hop = now < f.hopUntil ? Math.sin(((f.hopUntil - now) / 700) * Math.PI) * 0.22 : 0;
+      f.group.position.set(f.basePos.x, f.basePos.y + hop + Math.sin(now / 650 + i) * 0.006, f.basePos.z);
+    });
+
+    // Gather points of interest across the island
+    const benches = [];
+    const townLanes = [];
+    const feederSpots = [];
+    const playgroundSpots = [];
+    const highSpots = [];
+    const socialSpots = [];
+    const brookSpots = [];
+
+    for (let i = 0; i < state.tiles.length; i++) {
+      const tile = state.tiles[i];
+      const gx = i % N;
+      const gy = Math.floor(i / N);
+      const wp = gridToWorld(gx, gy, 0, N);
+      const h = tileElev(state, gx, gy);
+      if (h >= 2 && !tile.building && !tile.crop) highSpots.push(wp);
+      if (tile.decor === 'bench' || tile.decor === 'picnic') {
+        benches.push(wp);
+      }
+      if (tile.decor === 'campfire' || tile.decor === 'picnic' || tile.building?.type === 'fountain' || tile.building?.type === 'cafe') {
+        socialSpots.push(wp);
+      }
+      if (tile.decor === 'brook' || tile.decor === 'bridge') brookSpots.push(wp);
+      if (
+        tile.decor === 'path' || tile.decor === 'road_cobble' || tile.decor === 'road_dirt'
+        || tile.decor === 'road_boardwalk' || tile.decor === 'road_brick' || tile.decor === 'bridge'
+        || (tile.building && ['fountain', 'cafe', 'stall', 'inn', 'shop', 'townhall', 'church'].includes(tile.building.type))
+      ) {
+        townLanes.push(wp);
+      }
+      if (tile.building?.type === 'feeder') feederSpots.push(wp);
+      if (tile.building?.type === 'playground') playgroundSpots.push(wp);
+    }
+
+    const pickPastureOrFeeder = (spread = 0.8) => {
+      if (feederSpots.length && Math.random() < 0.4) {
+        const fp = feederSpots[Math.floor(Math.random() * feederSpots.length)];
+        return { x: fp.x + (Math.random() - 0.5) * 0.7, z: fp.z + 0.45 + (Math.random() - 0.5) * 0.4 };
+      }
+      const [gx, gy] = pastureSpots[Math.floor(Math.random() * pastureSpots.length)];
+      const wp = gridToWorld(gx, gy, 0, N);
+      return { x: wp.x + (Math.random() - 0.5) * spread, z: wp.z + (Math.random() - 0.5) * spread };
+    };
+
+    updateRoamer(dog, state, now, dtSec, () => {
+      const f = villagers.find((v) => v.role === 'farmer' && v.group.visible) || villagers[0];
+      return { x: f.x + (Math.random() - 0.5) * 1.1, z: f.z + (Math.random() - 0.5) * 1.1 };
+    });
+
+    updateRoamer(cat, state, now, dtSec, () => {
+      if (benches.length && Math.random() < 0.55) {
+        const b = benches[Math.floor(Math.random() * benches.length)];
+        return { x: b.x + (Math.random() - 0.5) * 0.35, z: b.z + 0.16 };
+      }
+      return { x: cottageHome.x + (Math.random() - 0.5) * 1.6, z: cottageHome.z + (Math.random() - 0.5) * 1.4 };
+    });
+
+    for (const c of cows) updateRoamer(c, state, now, dtSec, () => pickPastureOrFeeder(0.8));
+    for (const s of sheep) updateRoamer(s, state, now, dtSec, () => pickPastureOrFeeder(0.9));
+    for (const pg of pigs) updateRoamer(pg, state, now, dtSec, () => pickPastureOrFeeder(0.7));
+    for (const al of alpacas) updateRoamer(al, state, now, dtSec, () => pickPastureOrFeeder(0.75));
+    for (const h of horses) {
+      updateRoamer(h, state, now, dtSec, () => {
+        if (townLanes.length && Math.random() < 0.45) {
+          const pt = townLanes[Math.floor(Math.random() * townLanes.length)];
+          return { x: pt.x + (Math.random() - 0.5) * 0.4, z: pt.z + (Math.random() - 0.5) * 0.4 };
+        }
+        return pickPastureOrFeeder(1.0);
+      });
+    }
+    for (const gt of goats) {
+      updateRoamer(gt, state, now, dtSec, () => {
+        if (highSpots.length && Math.random() < 0.7) {
+          const hp = highSpots[Math.floor(Math.random() * highSpots.length)];
+          return { x: hp.x + (Math.random() - 0.5) * 0.5, z: hp.z + (Math.random() - 0.5) * 0.5 };
+        }
+        return pickPastureOrFeeder(0.7);
+      });
+    }
+    for (const gs of geese) {
+      updateRoamer(gs, state, now, dtSec, () => {
+        if (brookSpots.length && Math.random() < 0.6) {
+          const bp = brookSpots[Math.floor(Math.random() * brookSpots.length)];
+          return { x: bp.x + (Math.random() - 0.5) * 0.4, z: bp.z + (Math.random() - 0.5) * 0.4 };
+        }
+        return { x: bounds.pondCenter.x - 0.9 + (Math.random() - 0.5) * 0.6, z: bounds.pondCenter.z + (Math.random() - 0.5) * 0.8 };
+      });
+    }
+    for (const tu of turtles) {
+      updateRoamer(tu, state, now, dtSec, () => {
+        if (brookSpots.length && Math.random() < 0.5) {
+          const bp = brookSpots[Math.floor(Math.random() * brookSpots.length)];
+          return { x: bp.x + (Math.random() - 0.5) * 0.3, z: bp.z + (Math.random() - 0.5) * 0.3 };
+        }
+        return { x: bounds.pondCenter.x - 1.15 + Math.random() * 0.4, z: bounds.pondCenter.z + (Math.random() - 0.5) * 1.1 };
+      });
+    }
+
+    for (const r of rabbits) {
+      updateRoamer(r, state, now, dtSec, () => {
+        const gx = Math.random() < 0.5 ? -1.4 + Math.random() * 0.6 : N - 0.2 + Math.random() * 0.6;
+        const gy = 1.5 + Math.random() * (N - 2);
+        const wp = gridToWorld(gx, gy, 0, N);
+        return { x: wp.x, z: wp.z };
+      });
+      r.group.visible = !rainy && (flowerCount > 0 || state.tiles.some((ti) => ti.crop?.key === 'berry' || ti.crop?.key === 'carrot') || Math.sin(now / 15000) > -0.3);
+    }
+
+    updateRoamer(deer, state, now, dtSec, () => {
+      const wp = gridToWorld(-1.55, 2 + Math.random() * (N - 2.5), 0, N);
+      return { x: wp.x, z: wp.z };
+    });
+
+    updateRoamer(fox, state, now, dtSec, () => {
+      const wp = gridToWorld(1 + Math.random() * (N - 2), N + 0.35, 0, N);
+      return { x: wp.x, z: wp.z };
+    });
+
+    /* ------------------------------------------- villagers & automation AI */
+    const barnSlot = bList.find(([, b]) => b && b.type === 'barn');
+    const dockPos = gridToWorld(N - 0.5, -0.5, 0, N);
+    const isSunset = t >= 0.7 && t <= 0.86;
+    const isEvening = t >= 0.68 && t <= 0.92;
+
+    const autoCycleSec = seedStoreLvl >= 3 ? 3 : seedStoreLvl === 2 ? 5 : 8;
+    const storedSeeds = totalStoredSeeds(state);
+
+    // Event-driven Firefighter
+    const fireActive = evObj && evObj.type === 'fire';
+    if (fireActive && hasTownBuilding(state, 'firehouse')) {
+      if (!firefighter.group.visible) {
+        const fhIdx = state.tiles.findIndex((ti) => ti.building?.type === 'firehouse');
+        const fp = fhIdx >= 0 ? gridToWorld(fhIdx % N, Math.floor(fhIdx / N), 0, N) : gridToWorld(0, 0, 0, N);
+        firefighter.x = fp.x;
+        firefighter.z = fp.z;
+        firefighter.y = surfaceY(state, fp.x, fp.z);
+        firefighter.group.visible = true;
+      }
+      const fTarget = evObj.slot >= 0 && bounds.slotVisuals[evObj.slot]
+        ? bounds.slotVisuals[evObj.slot].pos
+        : gridToWorld(evObj.x, evObj.y, 0, N);
+      firefighter.tx = fTarget.x;
+      firefighter.tz = fTarget.z;
+    } else {
+      firefighter.group.visible = false;
+    }
+
+    // Event-driven Wedding couple
+    const weddingActive = evObj && evObj.type === 'wedding';
+    if (weddingActive) {
+      const wPos = gridToWorld(evObj.x, evObj.y, 0, N);
+      if (!bride.group.visible) {
+        bride.x = wPos.x - 0.24;
+        bride.z = wPos.z + 0.42;
+        groom.x = wPos.x + 0.24;
+        groom.z = wPos.z + 0.42;
+      }
+      bride.group.visible = true;
+      groom.group.visible = true;
+      bride.tx = wPos.x - 0.22;
+      bride.tz = wPos.z + 0.42;
+      groom.tx = wPos.x + 0.22;
+      groom.tz = wPos.z + 0.42;
+    } else {
+      bride.group.visible = false;
+      groom.group.visible = false;
+    }
+
+    const allActiveVillagers = [...villagers, firefighter, bride, groom];
+
+    for (const v of allActiveVillagers) {
+      if (v.role === 'townsfolk' || v.role === 'child') {
+        const unlockedByType = Array.isArray(v.unlockTypes) && v.unlockTypes.some((ut) => hasTownBuilding(state, ut) || hasBuilding(state, ut));
+        v.group.visible = totalB >= (v.minBuildings || 99) || unlockedByType;
+      } else if (v.role === 'farmer') {
+        v.group.visible = hasBarn || hasSeedStore;
+      } else if (v.role === 'farmhand') {
+        v.group.visible = hasSeedStore || barnMaxLvl >= 2;
+      }
+      if (!v.group.visible) continue;
+
+      if (v.lanternMesh) v.lanternMesh.visible = night > 0.45;
+      if (v.scarfMesh) v.scarfMesh.visible = season === 3;
+      if (v.umbrellaMesh) v.umbrellaMesh.visible = rainy;
+      if (v.seedSackMesh) v.seedSackMesh.visible = Boolean(v.carryingSeeds);
+
+      // Farmer & Farmhand automation loop
+      if ((v.role === 'farmer' || v.role === 'farmhand') && dtSec > 0 && !v.pendingTask) {
+        v.autoTimer -= dtSec;
+        if (v.autoTimer <= 0) {
+          v.autoTimer = hasSeedStore ? autoCycleSec : 12;
+          let pickedTask = null;
+
+          if (hasSeedStore && state.seedStorage?.autoHarvest !== false && onAutoHarvest) {
+            const ripeIdx = state.tiles.findIndex((ti) => ti.crop && ti.crop.growth >= 1);
+            if (ripeIdx >= 0) {
+              pickedTask = { kind: 'harvest', gx: ripeIdx % N, gy: Math.floor(ripeIdx / N) };
+            }
+          }
+          if (!pickedTask && hasSeedStore && state.seedStorage?.autoPlant !== false && (storedSeeds > 0 || state.sandbox) && onAutoPlant) {
+            const tilledIdx = state.tiles.findIndex((ti) => !ti.decor && !ti.building && !ti.crop && ti.tilled);
+            if (tilledIdx >= 0) {
+              pickedTask = { kind: 'plant', gx: tilledIdx % N, gy: Math.floor(tilledIdx / N) };
+              v.carryingSeeds = true;
+            }
+          }
+          if (!pickedTask && hasBarn && onAutoWater) {
+            const dryIdx = state.tiles.findIndex((ti) => ti.crop && ti.crop.growth < 1 && ti.water < 0.45);
+            if (dryIdx >= 0) {
+              pickedTask = { kind: 'water', gx: dryIdx % N, gy: Math.floor(dryIdx / N) };
+            }
+          }
+          if (pickedTask) {
+            v.pendingTask = pickedTask;
+            const wp = gridToWorld(pickedTask.gx, pickedTask.gy, 0, N);
+            v.tx = wp.x;
+            v.tz = wp.z;
+          }
+        }
+      }
+
+      // Party / Wedding gathering steering
+      const isGathering = (evObj?.type === 'party' || evObj?.type === 'wedding') && v.role !== 'firefighter' && v.role !== 'wedding';
+      if (isGathering && !v.pendingTask && Math.hypot(v.tx - v.x, v.tz - v.z) <= 0.12 && v.wait <= 0.2) {
+        const gAnchor = gridToWorld(evObj.x, evObj.y, 0, N);
+        const ang = (villagers.indexOf(v) / Math.max(1, villagers.length)) * Math.PI * 2;
+        v.tx = gAnchor.x + Math.cos(ang) * 1.15;
+        v.tz = gAnchor.z + Math.sin(ang) * 1.15;
+        v.hopUntil = now + 700;
+      }
+
+      // Chat encounter pause
+      if (v.chatUntil > now && !v.pendingTask && v.role !== 'firefighter') {
+        const p = v.chatPartner;
+        if (p) v.group.rotation.y = Math.atan2(p.x - v.x, p.z - v.z);
+        const bob = effSpeed > 0 ? Math.abs(Math.sin(now / 180)) * 0.03 : 0;
+        v.group.position.set(v.x, v.y + bob, v.z);
+        continue;
+      }
+
+      const dist = Math.hypot(v.tx - v.x, v.tz - v.z);
+      if (dist > 0.08) {
+        v.seated = false;
+        v.fishing = false;
+        if (v.rodMesh) v.rodMesh.visible = false;
+        const step = Math.min(dist, v.speed * dtSec);
+        const dx = v.tx - v.x;
+        const dz = v.tz - v.z;
+        v.x += (dx / dist) * step;
+        v.z += (dz / dist) * step;
+        const targetY = surfaceY(state, v.x, v.z);
+        v.y = dtSec > 0 ? lerpExp(v.y, targetY, 12, dtSec) : targetY;
+        const bob = effSpeed > 0 ? Math.abs(Math.sin(now / 140)) * 0.03 : 0;
+        const hop = now < v.hopUntil ? Math.abs(Math.sin((v.hopUntil - now) / 110)) * 0.14 : 0;
+        v.group.position.set(v.x, v.y + bob + hop, v.z);
+        if (step > 0) v.group.rotation.y = Math.atan2(dx, dz);
+      } else {
+        // Arrived at target!
+        if (v.role === 'firefighter' && fireActive && onFireExtinguished) {
+          spawnFx('ring', v.group.position);
+          onFireExtinguished();
+        }
+        if (v.pendingTask) {
+          const task = v.pendingTask;
+          v.pendingTask = null;
+          v.carryingSeeds = false;
+          if (task.kind === 'harvest' && onAutoHarvest) onAutoHarvest(task.gx, task.gy);
+          else if (task.kind === 'plant' && onAutoPlant) onAutoPlant(task.gx, task.gy);
+          else if (task.kind === 'water' && onAutoWater) onAutoWater(task.gx, task.gy);
+        }
+
+        const targetY = surfaceY(state, v.x, v.z) + (v.seated ? 0.08 : 0);
+        v.y = dtSec > 0 ? lerpExp(v.y, targetY, 12, dtSec) : targetY;
+        const hop = now < v.hopUntil ? Math.abs(Math.sin((v.hopUntil - now) / 110)) * 0.14 : 0;
+        v.group.position.set(v.x, v.y + hop, v.z);
+        if (v.seated) v.group.rotation.y = 0;
+        if (v.rodMesh) v.rodMesh.visible = Boolean(v.fishing && isSunset && !rainy);
+        if (dtSec > 0 && v.role !== 'firefighter' && v.role !== 'wedding') {
+          v.wait -= dtSec;
+          if (v.wait <= 0) {
+            v.wait = 2.0 + Math.random() * 1.8;
+            v.seated = false;
+            v.fishing = false;
+
+            if (v.role === 'child' && playgroundSpots.length && Math.random() < 0.65) {
+              const pg = playgroundSpots[Math.floor(Math.random() * playgroundSpots.length)];
+              v.tx = pg.x + (Math.random() - 0.5) * 0.55;
+              v.tz = pg.z + (Math.random() - 0.5) * 0.55;
+              continue;
+            }
+            if (isEvening && socialSpots.length && Math.random() < 0.45) {
+              const sp = socialSpots[Math.floor(Math.random() * socialSpots.length)];
+              v.tx = sp.x + (Math.random() - 0.5) * 0.6;
+              v.tz = sp.z + (Math.random() - 0.5) * 0.6;
+              continue;
+            }
+            if (v.role === 'gardener' && isSunset && !rainy && Math.random() < 0.45) {
+              v.tx = dockPos.x;
+              v.tz = dockPos.z;
+              v.fishing = true;
+              continue;
+            }
+            if (benches.length && Math.random() < 0.26) {
+              const b = benches[Math.floor(Math.random() * benches.length)];
+              v.tx = b.x;
+              v.tz = b.z + 0.04;
+              v.seated = true;
+              continue;
+            }
+            if ((v.role === 'townsfolk' || v.role === 'child') && townLanes.length) {
+              const pt = townLanes[Math.floor(Math.random() * townLanes.length)];
+              v.tx = pt.x + (Math.random() - 0.5) * 0.28;
+              v.tz = pt.z + (Math.random() - 0.5) * 0.28;
+              continue;
+            }
+            const ripe = [];
+            const dry = [];
+            const planted = [];
+            for (let ti = 0; ti < state.tiles.length; ti++) {
+              const tile = state.tiles[ti];
+              if (!tile.crop) continue;
+              const gx = ti % N;
+              const gy = Math.floor(ti / N);
+              if (tile.crop.growth >= 1) ripe.push([gx, gy]);
+              else if (tile.water < 0.35) dry.push([gx, gy]);
+              else planted.push([gx, gy]);
+            }
+            const pool = ripe.length ? ripe : dry.length ? dry : planted;
+            if (pool.length && Math.random() < 0.82) {
+              const [gx, gy] = pool[Math.floor(Math.random() * pool.length)];
+              const wp = gridToWorld(gx, gy, 0, N);
+              v.tx = wp.x + (Math.random() - 0.5) * 0.35;
+              v.tz = wp.z + (Math.random() - 0.5) * 0.35;
+            } else if (v.role === 'farmer' && barnSlot && bounds.slotVisuals[Number(barnSlot[0])]) {
+              const sp = bounds.slotVisuals[Number(barnSlot[0])].pos;
+              v.tx = sp.x + (Math.random() - 0.5) * 0.6;
+              v.tz = sp.z + (Math.random() - 0.5) * 0.6;
+            } else if (townLanes.length && Math.random() < 0.5) {
+              const pt = townLanes[Math.floor(Math.random() * townLanes.length)];
+              v.tx = pt.x;
+              v.tz = pt.z;
+            } else {
+              v.tx = cottageHome.x + (Math.random() - 0.5) * 0.8;
+              v.tz = cottageHome.z + (Math.random() - 0.5) * 0.8;
+            }
+          }
+        }
+      }
+    }
+
+    // Random social encounters between nearby visible villagers
+    if (effSpeed > 0 && !rainy) {
+      const icons = ['💬', '☀', '♥', '♪', '🍞', '⛵'];
+      for (let i = 0; i < villagers.length; i++) {
+        const a = villagers[i];
+        if (!a.group.visible || a.pendingTask || a.chatCooldown > now || a.chatUntil > now) continue;
+        for (let j = i + 1; j < villagers.length; j++) {
+          const b = villagers[j];
+          if (!b.group.visible || b.pendingTask || b.chatCooldown > now || b.chatUntil > now) continue;
+          if (Math.hypot(a.x - b.x, a.z - b.z) < 0.95) {
+            a.chatUntil = now + 3200;
+            b.chatUntil = now + 3200;
+            a.chatCooldown = now + 22000;
+            b.chatCooldown = now + 22000;
+            a.chatPartner = b;
+            b.chatPartner = a;
+            const icon = icons[Math.floor(Math.random() * icons.length)];
+            const mid = new THREE.Vector3((a.x + b.x) * 0.5, Math.max(a.y, b.y) + 0.15, (a.z + b.z) * 0.5);
+            spawnFx('text', mid, { text: icon });
+            if (Math.random() < 0.25 && onEncounterTip) {
+              onEncounterTip(mid, 3);
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    // Combo courier
+    const routePair = pairs.find((p) => ['grain', 'flour', 'pasture', 'butter'].includes(p.id));
+    if (routePair && bounds.slotVisuals[routePair.a] && bounds.slotVisuals[routePair.b]) {
+      courier.group.visible = true;
+      courier.t += dtSec * 0.24 * courier.dir;
+      if (courier.t >= 1) { courier.t = 1; courier.dir = -1; }
+      else if (courier.t <= 0) { courier.t = 0; courier.dir = 1; }
+      const pa = bounds.slotVisuals[routePair.a].pos;
+      const pb = bounds.slotVisuals[routePair.b].pos;
+      const cx = pa.x + (pb.x - pa.x) * courier.t;
+      const cz = pa.z + (pb.z - pa.z) * courier.t;
+      const cy = pa.y + (pb.y - pa.y) * courier.t + (effSpeed > 0 ? Math.abs(Math.sin(now / 150)) * 0.025 : 0);
+      courier.group.position.set(cx, cy, cz);
+      const dx = (pb.x - pa.x) * courier.dir;
+      const dz = (pb.z - pa.z) * courier.dir;
+      courier.group.rotation.y = Math.atan2(dx, dz);
+    } else {
+      courier.group.visible = false;
+    }
+
+    // Fence birds
+    for (const bird of birds) {
+      if (bird.flying) {
+        const k = (now - bird.flightT0) / bird.flightDur;
+        if (k >= 1) {
+          bird.flying = false;
+          bird.group.position.copy(bird.to);
+          bird.lw.rotation.z = 0;
+          bird.rw.rotation.z = 0;
+          bird.nextHop = now + 4500 + Math.random() * 5000;
+        } else {
+          const bx = bird.from.x + (bird.to.x - bird.from.x) * k;
+          const bz = bird.from.z + (bird.to.z - bird.from.z) * k;
+          const by = bird.from.y + (bird.to.y - bird.from.y) * k + Math.sin(k * Math.PI) * 1.15;
+          bird.group.position.set(bx, by, bz);
+          bird.group.rotation.y = Math.atan2(bird.to.x - bird.from.x, bird.to.z - bird.from.z);
+          const flap = Math.sin(now / 45) * 0.65;
+          bird.lw.rotation.z = flap;
+          bird.rw.rotation.z = -flap;
+        }
+      } else {
+        bird.lw.rotation.z = 0;
+        bird.rw.rotation.z = 0;
+        if (effSpeed > 0 && now > bird.nextHop && !rainy) {
+          sendBirdFlying(bird, now);
+        }
+      }
+    }
+  }
+
+  return {
+    pickables,
+    villagerPickables,
+    update,
+    syncBounds,
+    disturbBirds,
+    tossFeed,
+    interactAnimal,
+    interactVillager,
+  };
+}
