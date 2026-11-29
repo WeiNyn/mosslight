@@ -85,10 +85,10 @@ export function initWorld(canvas, fxLayer, {
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 140);
 
-  const hemi = new THREE.HemisphereLight(0xfff8e6, 0xcfb892, 1.0);
+  const hemi = new THREE.HemisphereLight(0xfff8e6, 0xcfb892, 1.15);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xfff3db, 0.9);
+  const sun = new THREE.DirectionalLight(0xfff3db, 0.55);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -11.5;
@@ -1563,7 +1563,8 @@ export function initWorld(canvas, fxLayer, {
         const ctx = townContext(state, ts.x, ts.y);
         const tbSig = [
           tb.type, tb.level || 1, ctx.floors, ctx.palette, ctx.stackMask, ctx.skybridgeMask,
-          ctx.rowhouse ? 1 : 0, ctx.adjacentSame, ctx.nearPath ? 1 : 0, ctx.nearSquare ? 1 : 0,
+          ctx.joinedMask, ctx.marketMask, ctx.rowhouse ? 1 : 0, ctx.adjacentSame,
+          ctx.nearPath ? 1 : 0, ctx.nearSquare ? 1 : 0,
           ctx.h >= 6 ? 2 : ctx.h >= 5 ? 1 : 0, ctx.pathMask, tb.damaged ? 1 : 0, si,
         ].join(':');
         if (!ts.buildingSlot || ts.buildingSlot.sig !== tbSig) {

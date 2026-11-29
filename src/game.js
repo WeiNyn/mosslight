@@ -476,7 +476,7 @@ export function townContext(state, x, y) {
     return {
       rowhouse: false, adjacentSame: 0, nearPath: false, nearSquare: false,
       nearChapel: false, h, pathMask: 0, stackMask: 0, skybridgeMask: 0,
-      floors: 1, palette: 0,
+      joinedMask: 0, marketMask: 0, floors: 1, palette: 0,
     };
   }
 
@@ -486,6 +486,10 @@ export function townContext(state, x, y) {
   let pathMask = 0;
   let stackMask = 0;
   let skybridgeMask = 0;
+  let joinedMask = 0;
+  let marketMask = 0;
+  const joinable = ['cottage', 'block', 'stall', 'cafe', 'shop', 'inn'];
+  const marketTypes = ['stall', 'cafe', 'shop', 'inn'];
   const floors = Math.max(1, Math.min(MAX_FLOORS, b.floors || 1));
   const isStackable = STACKABLE_TOWN_TYPES.includes(b.type);
   const dirs = [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]];
@@ -493,6 +497,10 @@ export function townContext(state, x, y) {
     const nt = tileAt(state, x + dx, y + dy);
     if (!nt) continue;
     if (nt.building?.type === b.type) adjacentSame += 1;
+    if (joinable.includes(b.type) && nt.building && joinable.includes(nt.building.type)) {
+      joinedMask |= bit;
+      if (marketTypes.includes(b.type) && marketTypes.includes(nt.building.type)) marketMask |= bit;
+    }
     if (isStackable && STACKABLE_TOWN_TYPES.includes(nt.building?.type)) {
       stackMask |= bit;
     }
@@ -531,6 +539,8 @@ export function townContext(state, x, y) {
     pathMask,
     stackMask,
     skybridgeMask,
+    joinedMask,
+    marketMask,
     floors,
     palette: Number.isInteger(b.palette) ? b.palette : (x * 3 + y * 5) % 6,
   };

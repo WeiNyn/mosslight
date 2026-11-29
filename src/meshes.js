@@ -7,14 +7,36 @@ export const INK_COLOR = 0x4b443b;
 
 function makeToonGradient() {
   const data = new Uint8Array([
-    172, 172, 172, 255,
-    222, 222, 222, 255,
+    196, 196, 196, 255,
     255, 255, 255, 255,
   ]);
   const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  tex.userData = { shared: true };
+  return tex;
+}
+
+function makePaperTexture() {
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  const rand = rng32(0x5eed17);
+  for (let i = 0; i < size * size; i++) {
+    const v = 242 + Math.floor(rand() * 14);
+    data[i * 4] = v;
+    data[i * 4 + 1] = v;
+    data[i * 4 + 2] = v;
+    data[i * 4 + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
   tex.needsUpdate = true;
   tex.userData = { shared: true };
   return tex;
@@ -38,19 +60,20 @@ function makeGlowTexture() {
 }
 
 export const TOON_GRAD = makeToonGradient();
+export const PAPER_TEX = makePaperTexture();
 export const GLOW_TEX = makeGlowTexture();
 
 export const INK_MAT = new THREE.LineBasicMaterial({
   color: INK_COLOR,
   transparent: true,
-  opacity: 0.36,
+  opacity: 0.48,
 });
 INK_MAT.userData = { shared: true };
 
 export const INK_SOFT_MAT = new THREE.LineBasicMaterial({
   color: INK_COLOR,
   transparent: true,
-  opacity: 0.16,
+  opacity: 0.27,
 });
 INK_SOFT_MAT.userData = { shared: true };
 
@@ -58,6 +81,7 @@ export function toonMat(color, extra = {}) {
   const m = new THREE.MeshToonMaterial({
     color,
     gradientMap: TOON_GRAD,
+    map: PAPER_TEX,
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
@@ -170,7 +194,7 @@ export function makeTree3D(rand, gx, gy, size, mats, gridSize = 10) {
   const blobs = 3 + ((rand() * 2) | 0);
   for (let i = 0; i < blobs; i++) {
     const r = (0.26 + rand() * 0.14) * size;
-    const geom = wobbleGeom(new THREE.IcosahedronGeometry(r, 1), rand, 0.05 * size);
+    const geom = wobbleGeom(new THREE.IcosahedronGeometry(r, 1), rand, 0.08 * size);
     const puff = new THREE.Mesh(geom, i % 2 === 0 ? mats.canopy : mats.canopyAlt);
     puff.position.set(
       (rand() - 0.5) * 0.3 * size,

@@ -1032,6 +1032,29 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     group.add(signDot);
   }
 
+  if (['stall', 'cafe', 'shop', 'inn'].includes(type)) {
+    const joinMask = ctx.marketMask || ctx.joinedMask || 0;
+    const canopyY = y0 + 0.52;
+    const canopyMat = toonMat(themePal.roof);
+    const trimMat = toonMat(themePal.trim);
+    const arms = [
+      [1, 0, -0.44, 0.78, 0.18],
+      [2, 0.44, 0, 0.18, 0.78],
+      [4, 0, 0.44, 0.78, 0.18],
+      [8, -0.44, 0, 0.18, 0.78],
+    ];
+    for (const [bit, px, pz, bw, bd] of arms) {
+      if (!(joinMask & bit)) continue;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.045, bd), canopyMat);
+      arm.position.set(px, canopyY, pz);
+      addInk(arm, { soft: true });
+      group.add(arm);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.9, 0.012, bd * 0.35), trimMat);
+      stripe.position.set(px, canopyY + 0.03, pz);
+      group.add(stripe);
+    }
+  }
+
   addStreetDetails(group, type, y0, { stoneMat, woodMat, darkWoodMat, roofTerracotta, goldMat, winMat });
 
   if (level >= 3) {
