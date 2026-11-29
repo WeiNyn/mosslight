@@ -2,12 +2,12 @@ import * as THREE from '../vendor/three.module.min.js';
 import { addInk, makeGlowDisc, toonMat } from './meshes.js';
 
 const BLOCK_PALETTES = [
-  { wall: '#f2dccb', roof: '#c46a54', trim: '#e0b89e' },
-  { wall: '#f5e4bc', roof: '#7c9670', trim: '#d9c496' },
-  { wall: '#dce8ea', roof: '#5f7e94', trim: '#b7cbd1' },
-  { wall: '#f2d9dc', roof: '#a86472', trim: '#d8b4ba' },
-  { wall: '#efe6d5', roof: '#b57b52', trim: '#d4c3a8' },
-  { wall: '#e4e8d5', roof: '#748d69', trim: '#c2cab0' },
+  { wall: '#f6ecdc', roof: '#c9795d', trim: '#d9a88e' },
+  { wall: '#efe3bd', roof: '#c49a4a', trim: '#d8c58c' },
+  { wall: '#dbe7e8', roof: '#6d8fa6', trim: '#a9c2cd' },
+  { wall: '#efe0e3', roof: '#a86472', trim: '#d4a9b1' },
+  { wall: '#e8e2d5', roof: '#b57b52', trim: '#cbb8a0' },
+  { wall: '#e2e8d5', roof: '#6f8f58', trim: '#b5c49f' },
 ];
 
 function addSnowCap(group, y, w, d) {
@@ -21,6 +21,61 @@ function addSnowCap(group, y, w, d) {
   return cap;
 }
 
+function addAwningStripes(group, y, z, width, darkMat, lightMat) {
+  for (let i = 0; i < 6; i++) {
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(width / 8, 0.015, 0.2),
+      i % 2 === 0 ? darkMat : lightMat,
+    );
+    stripe.position.set(-width * 0.32 + i * (width * 0.128), y, z);
+    stripe.rotation.x = 0.28;
+    group.add(stripe);
+  }
+}
+
+function addStreetDetails(group, type, y0, mats) {
+  const { stoneMat, woodMat, darkWoodMat, roofTerracotta, goldMat, winMat } = mats;
+  const market = ['stall', 'cafe', 'shop', 'inn', 'townhall', 'firehouse'].includes(type);
+  const homes = ['cottage', 'block', 'chapel', 'church'].includes(type);
+
+  if (market) {
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.15, 7), woodMat);
+    barrel.position.set(-0.34, y0 + 0.075, -0.34);
+    addInk(barrel, { soft: true });
+    group.add(barrel);
+
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.12, 0.13), darkWoodMat);
+    crate.position.set(0.34, y0 + 0.06, -0.35);
+    addInk(crate, { soft: true });
+    group.add(crate);
+  }
+
+  if (market || homes) {
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.05, 0.09, 6), roofTerracotta);
+    pot.position.set(-0.35, y0 + 0.045, 0.35);
+    group.add(pot);
+    const bloom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.055, 0), toonMat(type === 'cottage' ? '#e9a8b8' : '#e7bc63'));
+    bloom.position.set(-0.35, y0 + 0.13, 0.35);
+    group.add(bloom);
+  }
+
+  if (type === 'cafe' || type === 'shop') {
+    const tray = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.1), stoneMat);
+    tray.position.set(0.36, y0 + 0.02, 0.34);
+    addInk(tray, { soft: true });
+    group.add(tray);
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.055, 6), winMat);
+    cup.position.set(0.36, y0 + 0.065, 0.34);
+    group.add(cup);
+  }
+
+  if (type === 'townhall' || type === 'firehouse') {
+    const bell = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.09, 6), goldMat);
+    bell.position.set(0.35, y0 + 0.16, 0.35);
+    group.add(bell);
+  }
+}
+
 export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
   const group = new THREE.Group();
   const anim = {};
@@ -28,12 +83,13 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
   let glowDisc = null;
   const winter = seasonIdx === 3;
   const autumn = seasonIdx === 2;
+  const themePal = BLOCK_PALETTES[(ctx.palette || 0) % BLOCK_PALETTES.length];
 
   const stoneMat = toonMat(winter ? '#dad7ce' : '#d8cbb2');
   const woodMat = toonMat('#9c7c58');
   const darkWoodMat = toonMat('#6e553e');
-  const wallMat = toonMat('#f6ecdc');
-  const roofTerracotta = toonMat(winter ? '#d4a698' : '#c9795d');
+  const wallMat = toonMat(winter ? '#f2eee4' : themePal.wall);
+  const roofTerracotta = toonMat(winter ? '#d4a698' : themePal.roof);
   const roofSlate = toonMat(winter ? '#c8d6dc' : '#6f8594');
   const roofSage = toonMat(winter ? '#cad8ce' : '#6f8f58');
   const goldMat = toonMat('#e2b84a');
@@ -216,6 +272,11 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       const win = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.03), winMat);
       win.position.set(0.14, y0 + 0.24 + f * hPer, 0.3);
       group.add(win);
+      for (const sx of [0.02, 0.26]) {
+        const shutter = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.15, 0.025), darkWoodMat);
+        shutter.position.set(sx, y0 + 0.24 + f * hPer, 0.31);
+        group.add(shutter);
+      }
     }
 
     if (ctx.nearPath || level >= 2) {
@@ -409,7 +470,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     topMastY = y0 + 0.65;
   } else if (type === 'cafe') {
     const ch = level >= 2 ? 0.64 : 0.48;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.66, ch, 0.54), toonMat('#f2e2c9'));
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.66, ch, 0.54), toonMat(themePal.wall));
     body.position.set(0, y0 + ch * 0.5, -0.05);
     body.castShadow = true;
     addInk(body);
@@ -423,11 +484,12 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     group.add(roof);
     snowCap = addSnowCap(group, y0 + ch + 0.25, 0.9, 0.82);
 
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.04, 0.24), toonMat('#c96b54'));
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.04, 0.24), toonMat(themePal.roof));
     awning.position.set(0, y0 + 0.34, 0.28);
     awning.rotation.x = 0.28;
     addInk(awning, { soft: true });
     group.add(awning);
+    addAwningStripes(group, y0 + 0.37, 0.31, 0.58, toonMat(themePal.trim), toonMat('#f6ecdc'));
 
     const win = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.03), winMat);
     win.position.set(0, y0 + 0.22, 0.23);
@@ -450,7 +512,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     topMastY = y0 + ch + 0.38;
   } else if (type === 'shop') {
     const h = level >= 3 ? 0.72 : level >= 2 ? 0.6 : 0.48;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.72, h, 0.6), toonMat('#e9ddc4'));
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.72, h, 0.6), toonMat(themePal.wall));
     body.position.y = y0 + h * 0.5;
     body.castShadow = true;
     addInk(body);
@@ -464,10 +526,16 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     group.add(roof);
     snowCap = addSnowCap(group, y0 + h + 0.27, 0.96, 0.88);
 
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.04), toonMat('#7d9c53'));
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.04), toonMat(themePal.roof));
     sign.position.set(0, y0 + h * 0.66, 0.32);
     addInk(sign, { soft: true });
     group.add(sign);
+
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 0.2), toonMat(themePal.roof));
+    awning.position.set(0, y0 + h * 0.5, 0.3);
+    awning.rotation.x = 0.26;
+    group.add(awning);
+    addAwningStripes(group, y0 + h * 0.5 + 0.03, 0.33, 0.5, toonMat(themePal.trim), toonMat('#f6ecdc'));
 
     const bayWin = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.08), winMat);
     bayWin.position.set(0.14, y0 + 0.18, 0.32);
@@ -963,6 +1031,8 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     signDot.position.set(0.34, y0 + 0.24, 0.45);
     group.add(signDot);
   }
+
+  addStreetDetails(group, type, y0, { stoneMat, woodMat, darkWoodMat, roofTerracotta, goldMat, winMat });
 
   if (level >= 3) {
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.2, 5), goldMat);

@@ -43,7 +43,7 @@ export const GLOW_TEX = makeGlowTexture();
 export const INK_MAT = new THREE.LineBasicMaterial({
   color: INK_COLOR,
   transparent: true,
-  opacity: 0.30,
+  opacity: 0.36,
 });
 INK_MAT.userData = { shared: true };
 

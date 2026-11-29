@@ -187,6 +187,10 @@ window.addEventListener('keydown', () => audio.unlock(), { once: true });
 document.addEventListener('visibilitychange', () => audio.setHidden(document.hidden));
 
 const DEFAULT_CAM = { yaw: Math.PI / 4, pitch: 0.62, zoom: 1.0, panX: 0, panZ: 0 };
+const PRESET_CAMERAS = {
+  town: { zoom: 1.12, pitch: 0.58, panZ: 0.12 },
+  island: { zoom: 1.08, pitch: 0.58, panX: 0.12 },
+};
 const cam = {
   ...DEFAULT_CAM,
   targetYaw: DEFAULT_CAM.yaw,
@@ -195,6 +199,14 @@ const cam = {
   targetPanX: 0,
   targetPanZ: 0,
 };
+
+function framePreset(id) {
+  const c = PRESET_CAMERAS[id] || { zoom: 1.08 };
+  cam.targetZoom = c.zoom ?? 1.08;
+  cam.targetPitch = c.pitch ?? DEFAULT_CAM.pitch;
+  cam.targetPanX = c.panX ?? 0;
+  cam.targetPanZ = c.panZ ?? 0;
+}
 
 let hover = { x: -1, y: -1 };
 let buildHover = -1;
@@ -1871,6 +1883,7 @@ function buildStudio() {
       const preSnap = snapshotState(state);
       if (applyPreset(state, id)) {
         pushUndo(preSnap);
+        framePreset(id);
         audio.merge();
         el.studiosheet.hidden = true;
         closeInspector();

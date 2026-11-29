@@ -145,7 +145,7 @@ export function initWorld(canvas, fxLayer, {
   worldGroup.add(islandGroup);
 
   const unitBoxGeom = new THREE.BoxGeometry(1, 1, 1);
-  const tileGeom = new THREE.BoxGeometry(0.95, 0.1, 0.95);
+  const tileGeom = new THREE.BoxGeometry(0.985, 0.1, 0.985);
   const furrowGeom = new THREE.BoxGeometry(0.76, 0.02, 0.06);
   const puddleGeom = new THREE.CylinderGeometry(0.18, 0.2, 0.02, 10);
   const stoneGeom = new THREE.CylinderGeometry(0.11, 0.13, 0.04, 7);
@@ -508,7 +508,7 @@ export function initWorld(canvas, fxLayer, {
         const tileMesh = new THREE.Mesh(tileGeom, mat);
         tileMesh.position.set(p.x, p.y + 0.04, p.z);
         tileMesh.receiveShadow = true;
-        tileMesh.castShadow = true;
+        tileMesh.castShadow = false;
         tileMesh.userData = { kind: 'tile', x, y };
         islandGroup.add(tileMesh);
         tilePickables.push(tileMesh);
