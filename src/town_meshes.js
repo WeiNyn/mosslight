@@ -946,6 +946,24 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     topMastY = y0 + 0.85;
   }
 
+  if (['stall', 'cafe', 'shop', 'inn', 'townhall', 'firehouse'].includes(type)) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.045, 0.13), stoneMat);
+    step.position.set(0, y0 + 0.012, 0.44);
+    addInk(step, { soft: true });
+    group.add(step);
+
+    const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.2, 5), darkWoodMat);
+    signPost.position.set(0.34, y0 + 0.12, 0.42);
+    group.add(signPost);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.025), roofTerracotta);
+    sign.position.set(0.34, y0 + 0.24, 0.43);
+    addInk(sign, { soft: true });
+    group.add(sign);
+    const signDot = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), goldMat);
+    signDot.position.set(0.34, y0 + 0.24, 0.45);
+    group.add(signDot);
+  }
+
   if (level >= 3) {
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.2, 5), goldMat);
     mast.position.set(0, topMastY, type === 'chapel' ? -0.14 : 0);
