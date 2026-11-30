@@ -2221,6 +2221,8 @@ export function initWorld(canvas, fxLayer, {
     interactVillager: living.interactVillager,
     livingStats: living.stats,
     resetLivingStats: living.resetStats,
+    isWalkableAt: living.isWalkableAt,
+    isWaterAt: living.isWaterAt,
     eventVisualStats: () => ({ orderMarkers: visibleOrderMarkers }),
     worldPosOfTile,
     worldPosOfSlot,

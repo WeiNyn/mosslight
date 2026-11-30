@@ -40,7 +40,17 @@ export function initLivingWorld({
     'statue', 'gazebo', 'fence_wood', 'haystack', 'signpost',
   ]);
 
+  function waterAt(state, x, z) {
+    const N = gridOf(state);
+    const half = (N - 1) * 0.5;
+    const gx = Math.round(x + half);
+    const gy = Math.round(z + half);
+    if (gx >= 0 && gx < N && gy >= 0 && gy < N && state.tiles[gy * N + gx]?.decor === 'brook') return true;
+    return Math.abs(x - bounds.pondCenter.x) < 0.96 && Math.abs(z - bounds.pondCenter.z) < 0.96;
+  }
+
   function blockedAt(state, x, z) {
+    if (waterAt(state, x, z)) return true;
     const N = gridOf(state);
     const half = (N - 1) * 0.5;
     const gx = Math.round(x + half);
@@ -1231,5 +1241,7 @@ export function initLivingWorld({
     interactVillager,
     stats: navStatsNow,
     resetStats: resetNavStats,
+    isWalkableAt: (state, x, z) => !blockedAt(state, x, z),
+    isWaterAt: (state, x, z) => waterAt(state, x, z),
   };
 }

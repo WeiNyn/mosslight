@@ -188,6 +188,32 @@ try {
   assert.ok(nav.pathFinds > 0 || nav.replans > 0, 'no navigation work recorded');
   console.log(`✓ navigation profiling (${nav.pathFinds} paths, ${nav.replans} replans)`);
 
+  const waterNav = evalExpr(`(() => {
+    const d = window.mosslightDebug;
+    const s = d.state;
+    const N = s.gridSize;
+    const i = 5 * N + 4;
+    const tile = s.tiles[i];
+    const old = { decor: tile.decor, crop: tile.crop, building: tile.building };
+    tile.crop = null;
+    tile.building = null;
+    tile.decor = 'brook';
+    const p = d.world.worldPosOfTile(4, 5);
+    const brookBlocked = !d.world.isWalkableAt(s, p.x, p.z) && d.world.isWaterAt(s, p.x, p.z);
+    tile.decor = 'bridge';
+    const bridgeOpen = d.world.isWalkableAt(s, p.x, p.z);
+    tile.decor = old.decor;
+    tile.crop = old.crop;
+    tile.building = old.building;
+    const shore = d.world.worldPosOfTile(N - 1, 0);
+    const pondBlocked = !d.world.isWalkableAt(s, shore.x + 1.5, shore.z - 0.5);
+    return { brookBlocked, bridgeOpen, pondBlocked };
+  })()`);
+  assert.equal(waterNav.brookBlocked, true);
+  assert.equal(waterNav.bridgeOpen, true);
+  assert.equal(waterNav.pondBlocked, true);
+  console.log('✓ water navigation blocked; bridges passable');
+
   const preset = evalExpr(`(() => {
     const d = window.mosslightDebug;
     d.applyPreset(d.state, 'winter');
