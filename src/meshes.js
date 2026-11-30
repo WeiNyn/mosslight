@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { CROPS, STEP_H, tileHeight } from './content.js';
 import { rng32 } from './sketch.js';
+import { makeAwning, makeGableRoof, makeLantern, makeWindow } from './details.js';
 
 export const HALF = 4.5;
 export const INK_COLOR = 0x4b443b;
@@ -275,15 +276,8 @@ export function makeCottage3D(rand, mats, winMat, gridSize = 10) {
   addInk(body);
   group.add(body);
 
-  const roofGeom = new THREE.ConeGeometry(0.92, 0.62, 4);
-  roofGeom.rotateY(Math.PI / 4);
-  const roof = new THREE.Mesh(roofGeom, mats.roof);
-  roof.position.y = 0.72 + 0.31;
-  roof.scale.set(1.06, 1, 0.9);
-  roof.castShadow = true;
-  roof.receiveShadow = true;
-  addInk(roof);
-  addRoofShingles(roof, 3);
+  const roof = makeGableRoof(1.3, 1.0, 0.62, mats.roof, toonMat('#6e553e'));
+  roof.position.y = 0.72;
   group.add(roof);
 
   const snowCapGeom = new THREE.ConeGeometry(0.94, 0.36, 4);
@@ -306,9 +300,8 @@ export function makeCottage3D(rand, mats, winMat, gridSize = 10) {
   addInk(door);
   group.add(door);
 
-  const win1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.04), winMat);
+  const win1 = makeWindow(0.2, 0.2, winMat, toonMat('#6e553e'), toonMat('#6e553e'));
   win1.position.set(0.25, 0.38, 0.48);
-  addInk(win1);
   group.add(win1);
 
   const windowBox = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.07, 0.08), toonMat('#c9795d'));
@@ -1695,10 +1688,18 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
     group.add(star);
   }
   if (!ghost && isMerged) {
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.04), baseMat('#e9c34a'));
-    banner.position.set(0, 0.56, 0.4);
+    const canopy = makeAwning(0.62, 0.22, baseMat('#c9795d'), baseMat('#f6ecdc'));
+    canopy.position.set(0, 0.66, 0.4);
+    group.add(canopy);
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.04), baseMat('#e7bc63'));
+    banner.position.set(0, 0.56, 0.43);
     addInk(banner, { soft: true });
     group.add(banner);
+    for (const x of [-0.24, 0.24]) {
+      const lantern = makeLantern(baseMat('#e7bc63'));
+      lantern.position.set(x, 0.38, 0.43);
+      group.add(lantern);
+    }
   }
 
   if (!ghost) {

@@ -1,5 +1,9 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { addInk, addRoofShingles, INK_STRIP_MAT, makeGlowDisc, toonMat } from './meshes.js';
+import {
+  makeAwning, makeBalcony, makeBarrel, makeCrate, makeDormer,
+  makeGableRoof, makeLantern, makePlanter, makeSign, makeWindow,
+} from './details.js';
 
 const BLOCK_PALETTES = [
   { wall: '#f6ecdc', roof: '#c9795d', trim: '#d9a88e' },
@@ -21,49 +25,32 @@ function addSnowCap(group, y, w, d) {
   return cap;
 }
 
-function addAwningStripes(group, y, z, width, darkMat, lightMat) {
-  for (let i = 0; i < 6; i++) {
-    const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(width / 8, 0.015, 0.2),
-      i % 2 === 0 ? darkMat : lightMat,
-    );
-    stripe.position.set(-width * 0.32 + i * (width * 0.128), y, z);
-    stripe.rotation.x = 0.28;
-    group.add(stripe);
-  }
-}
-
 function addStreetDetails(group, type, y0, mats) {
   const { stoneMat, woodMat, darkWoodMat, roofTerracotta, goldMat, winMat } = mats;
   const market = ['stall', 'cafe', 'shop', 'inn', 'townhall', 'firehouse'].includes(type);
   const homes = ['cottage', 'block', 'chapel', 'church'].includes(type);
 
   if (market) {
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.15, 7), woodMat);
+    const barrel = makeBarrel(woodMat);
     barrel.position.set(-0.34, y0 + 0.075, -0.34);
-    addInk(barrel, { soft: true });
     group.add(barrel);
 
-    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.12, 0.13), darkWoodMat);
+    const crate = makeCrate(darkWoodMat);
     crate.position.set(0.34, y0 + 0.06, -0.35);
-    addInk(crate, { soft: true });
     group.add(crate);
 
-    const lanternPost = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.22, 5), darkWoodMat);
-    lanternPost.position.set(0.36, y0 + 0.11, -0.2);
-    group.add(lanternPost);
-    const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), goldMat);
-    lantern.position.set(0.36, y0 + 0.24, -0.2);
+    const lantern = makeLantern(goldMat);
+    lantern.position.set(0.36, y0 + 0.02, -0.2);
     group.add(lantern);
   }
 
   if (market || homes) {
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.05, 0.09, 6), roofTerracotta);
-    pot.position.set(-0.35, y0 + 0.045, 0.35);
-    group.add(pot);
-    const bloom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.055, 0), toonMat(type === 'cottage' ? '#e9a8b8' : '#e7bc63'));
-    bloom.position.set(-0.35, y0 + 0.13, 0.35);
-    group.add(bloom);
+    const planter = makePlanter(
+      toonMat(type === 'cottage' ? '#e9a8b8' : '#e7bc63'),
+      roofTerracotta,
+    );
+    planter.position.set(-0.35, y0, 0.35);
+    group.add(planter);
   }
 
   if (type === 'cafe' || type === 'shop') {
@@ -188,17 +175,17 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
         }
       } else {
         for (const wx of [-0.14, 0.14]) {
-          const wMesh = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.03), winMat);
+          const wMesh = makeWindow(0.11, 0.13, winMat, darkWoodMat, null);
           wMesh.position.set(cx + wx, fy + 0.17, maxZ + 0.015);
           group.add(wMesh);
-          const wBack = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.03), winMat);
+          const wBack = makeWindow(0.11, 0.13, winMat, darkWoodMat, null);
           wBack.position.set(cx + wx, fy + 0.17, minZ - 0.015);
+          wBack.rotation.y = Math.PI;
           group.add(wBack);
         }
         if (level >= 2 && f === 1) {
-          const balc = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.04, 0.12), darkWoodMat);
-          balc.position.set(cx, fy + 0.06, maxZ + 0.06);
-          addInk(balc, { soft: true });
+          const balc = makeBalcony(0.38, 0.12, darkWoodMat, woodMat);
+          balc.position.set(cx, fy + 0.03, maxZ + 0.06);
           group.add(balc);
         }
       }
@@ -280,13 +267,8 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       }
     }
 
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.56, level >= 3 ? 0.42 : 0.34, 4), roofTerracotta);
-    roof.rotation.y = Math.PI / 4;
-    roof.scale.set(ctx.rowhouse ? 1.24 : 1.02, 1, 0.88);
-    roof.position.y = y0 + totalH + (level >= 3 ? 0.21 : 0.17);
-    roof.castShadow = true;
-    addInk(roof);
-    addRoofShingles(roof, 3);
+    const roof = makeGableRoof(w * 1.45, 0.66, level >= 3 ? 0.42 : 0.34, roofTerracotta, darkWoodMat);
+    roof.position.set(0, y0 + totalH, 0);
     group.add(roof);
     snowCap = addSnowCap(group, y0 + totalH + 0.28, ctx.rowhouse ? 1.16 : 0.94, 0.8);
 
@@ -300,14 +282,9 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     group.add(door);
 
     for (let f = 0; f < floors; f++) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.03), winMat);
+      const win = makeWindow(0.14, 0.12, winMat, darkWoodMat, darkWoodMat);
       win.position.set(0.14, y0 + 0.24 + f * hPer, 0.3);
       group.add(win);
-      for (const sx of [0.02, 0.26]) {
-        const shutter = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.15, 0.025), darkWoodMat);
-        shutter.position.set(sx, y0 + 0.24 + f * hPer, 0.31);
-        group.add(shutter);
-      }
     }
 
     if (ctx.nearPath || level >= 2) {
@@ -319,15 +296,13 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       group.add(blooms);
     }
     if (ctx.h >= 5 || level >= 2) {
-      const balc = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 0.14), darkWoodMat);
-      balc.position.set(0, y0 + totalH * 0.66, 0.34);
-      addInk(balc, { soft: true });
+      const balc = makeBalcony(0.4, 0.14, darkWoodMat, woodMat);
+      balc.position.set(0, y0 + totalH * 0.66, 0.32);
       group.add(balc);
     }
     if (level >= 3) {
-      const dormer = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.16), wallMat);
-      dormer.position.set(-0.08, y0 + totalH + 0.14, 0.2);
-      addInk(dormer, { soft: true });
+      const dormer = makeDormer(wallMat, roofTerracotta, winMat);
+      dormer.position.set(-0.08, y0 + totalH + 0.05, 0.16);
       group.add(dormer);
     }
     topMastY = y0 + totalH + 0.42;
@@ -521,14 +496,11 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     addInk(chim, { soft: true });
     group.add(chim);
 
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.04, 0.24), toonMat(themePal.roof));
+    const awning = makeAwning(0.58, 0.24, toonMat(themePal.roof), toonMat(themePal.trim));
     awning.position.set(0, y0 + 0.34, 0.28);
-    awning.rotation.x = 0.28;
-    addInk(awning, { soft: true });
     group.add(awning);
-    addAwningStripes(group, y0 + 0.37, 0.31, 0.58, toonMat(themePal.trim), toonMat('#f6ecdc'));
 
-    const win = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.03), winMat);
+    const win = makeWindow(0.3, 0.16, winMat, darkWoodMat, null);
     win.position.set(0, y0 + 0.22, 0.23);
     group.add(win);
 
@@ -569,20 +541,16 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     addInk(chim, { soft: true });
     group.add(chim);
 
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.04), toonMat(themePal.roof));
-    sign.position.set(0, y0 + h * 0.66, 0.32);
-    addInk(sign, { soft: true });
+    const sign = makeSign(toonMat(themePal.roof), goldMat);
+    sign.position.set(0, y0 + h * 0.5, 0.32);
     group.add(sign);
 
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 0.2), toonMat(themePal.roof));
-    awning.position.set(0, y0 + h * 0.5, 0.3);
-    awning.rotation.x = 0.26;
+    const awning = makeAwning(0.5, 0.2, toonMat(themePal.roof), toonMat(themePal.trim));
+    awning.position.set(0, y0 + h * 0.42, 0.3);
     group.add(awning);
-    addAwningStripes(group, y0 + h * 0.5 + 0.03, 0.33, 0.5, toonMat(themePal.trim), toonMat('#f6ecdc'));
 
-    const bayWin = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.08), winMat);
+    const bayWin = makeWindow(0.26, 0.18, winMat, darkWoodMat, null);
     bayWin.position.set(0.14, y0 + 0.18, 0.32);
-    addInk(bayWin, { soft: true });
     group.add(bayWin);
 
     const door = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.28, 0.04), darkWoodMat);
@@ -680,6 +648,16 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     rose.position.set(0, y0 + 0.31, 0.39);
     group.add(rose);
 
+    for (const x of [-0.25, 0.25]) {
+      const buttress = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.34, 0.12), stoneMat);
+      buttress.position.set(x, y0 + 0.17, 0.36);
+      addInk(buttress, { soft: true });
+      group.add(buttress);
+      const sideWin = makeWindow(0.08, 0.16, winMat, stoneMat, null);
+      sideWin.position.set(x, y0 + 0.34, 0.33);
+      group.add(sideWin);
+    }
+
     const door = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.04), darkWoodMat);
     door.position.set(0, y0 + 0.1, 0.39);
     group.add(door);
@@ -702,6 +680,16 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     addInk(naveRoof);
     group.add(naveRoof);
     snowCap = addSnowCap(group, y0 + nH + 0.26, nW * 1.35, 0.96);
+
+    for (const x of [-nW * 0.42, nW * 0.42]) {
+      const buttress = new THREE.Mesh(new THREE.BoxGeometry(0.1, nH * 0.75, 0.13), stoneMat);
+      buttress.position.set(x, y0 + nH * 0.38, 0.37);
+      addInk(buttress, { soft: true });
+      group.add(buttress);
+      const sideWin = makeWindow(0.09, 0.18, winMat, stoneMat, null);
+      sideWin.position.set(x, y0 + nH * 0.52, 0.34);
+      group.add(sideWin);
+    }
 
     if (level >= 3) {
       // Twin cathedral spires!
