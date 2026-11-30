@@ -78,17 +78,6 @@ export const INK_SOFT_MAT = new THREE.LineBasicMaterial({
 });
 INK_SOFT_MAT.userData = { shared: true };
 
-export const INK_STRIP_MAT = new THREE.MeshBasicMaterial({
-  color: INK_COLOR,
-  transparent: true,
-  opacity: 0.62,
-  depthWrite: false,
-  polygonOffset: true,
-  polygonOffsetFactor: 2,
-  polygonOffsetUnits: 2,
-});
-INK_STRIP_MAT.userData = { shared: true };
-
 export function toonMat(color, extra = {}) {
   const m = new THREE.MeshToonMaterial({
     color,
@@ -100,45 +89,6 @@ export function toonMat(color, extra = {}) {
     ...extra,
   });
   return m;
-}
-
-export function addRoofShingles(mesh, rows = 3) {
-  const params = mesh.geometry?.parameters;
-  if (!params || !params.radius || !params.height) return null;
-  const h = params.height;
-  const r = params.radius;
-  const marks = [];
-  for (let row = 1; row <= rows; row++) {
-    const t = row / (rows + 1);
-    const y = h * (0.5 - t);
-    const rr = r * (1 - t) * 1.03;
-    for (const z of [-rr, rr]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(rr * 2, 0.012, 0.018), INK_STRIP_MAT);
-      strip.position.set(0, y, z);
-      mesh.add(strip);
-      marks.push(strip);
-    }
-    for (const x of [-rr, rr]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.012, rr * 2), INK_STRIP_MAT);
-      strip.position.set(x, y, 0);
-      mesh.add(strip);
-      marks.push(strip);
-    }
-  }
-  const peak = new THREE.Vector3(0, h * 0.52, 0);
-  const up = new THREE.Vector3(0, 1, 0);
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const end = new THREE.Vector3(sx * r * 1.02, -h * 0.49, sz * r * 1.02);
-      const dir = end.clone().sub(peak);
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.016, dir.length(), 0.016), INK_STRIP_MAT);
-      strip.position.copy(peak).add(end).multiplyScalar(0.5);
-      strip.quaternion.setFromUnitVectors(up, dir.normalize());
-      mesh.add(strip);
-      marks.push(strip);
-    }
-  }
-  return marks;
 }
 
 export function addInk(mesh, { threshold = 22, soft = false } = {}) {
