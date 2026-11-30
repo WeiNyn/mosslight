@@ -55,7 +55,6 @@ Use a modern browser with WebGL 2 support. Serve the project over HTTP; opening 
 | Click a plot or object | Use the selected tool or interact |
 | `Q` / `E` or left / right arrows | Rotate camera |
 | `R` | Reset camera |
-| `+` / `-` | Zoom in / out |
 | `B` | Toggle brush mode |
 | Hold `Shift` while brushing | Temporarily use the brush |
 | `Tab` | Cycle Farm, Roads, Decor, Town, Terrain tabs |

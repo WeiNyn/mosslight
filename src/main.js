@@ -188,8 +188,8 @@ document.addEventListener('visibilitychange', () => audio.setHidden(document.hid
 
 const DEFAULT_CAM = { yaw: Math.PI / 4, pitch: 0.62, zoom: 1.0, panX: 0, panZ: 0 };
 const PRESET_CAMERAS = {
-  town: { zoom: 1.35, pitch: 0.58, panX: 0.45, panZ: 0.05 },
-  island: { zoom: 1.2, pitch: 0.58, panX: 0.3, panZ: 0.05 },
+  town: { zoom: 1.12, pitch: 0.58, panZ: 0.12 },
+  island: { zoom: 1.08, pitch: 0.58, panX: 0.12 },
 };
 const cam = {
   ...DEFAULT_CAM,
@@ -483,7 +483,7 @@ canvas.addEventListener('pointermove', (e) => {
     const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
     const mx = (a.x + b.x) / 2;
     const my = (a.y + b.y) / 2;
-    cam.targetZoom = clamp((pinchStart.zoom * d) / pinchStart.d, 0.45, 4.0);
+    cam.targetZoom = clamp((pinchStart.zoom * d) / pinchStart.d, 0.5, 2.5);
     panByScreen(mx - pinchStart.mx, my - pinchStart.my);
     pinchStart.mx = mx;
     pinchStart.my = my;
@@ -546,7 +546,7 @@ canvas.addEventListener('pointerleave', () => {
 
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  cam.targetZoom = clamp(cam.targetZoom * (1 - e.deltaY * 0.0012), 0.45, 4.0);
+  cam.targetZoom = clamp(cam.targetZoom * (1 - e.deltaY * 0.0012), 0.5, 2.5);
 }, { passive: false });
 
 /* ----------------------------------------------------------------- action */
@@ -2281,8 +2281,6 @@ window.addEventListener('keydown', (e) => {
   if (k === 'q' || e.key === 'ArrowLeft') { audio.tick(); cam.targetYaw -= Math.PI / 4; }
   else if (k === 'e' || e.key === 'ArrowRight') { audio.tick(); cam.targetYaw += Math.PI / 4; }
   else if (k === 'r') { audio.tick(); resetCamera(); }
-  else if (k === '+' || k === '=') { cam.targetZoom = clamp(cam.targetZoom * 1.16, 0.45, 4.0); }
-  else if (k === '-' || k === '_') { cam.targetZoom = clamp(cam.targetZoom / 1.16, 0.45, 4.0); }
   else if (k === 'm') { audio.toggleMute(); audio.tick(); syncAudioBtns(); }
   else if (k === 'n') { audio.toggleMusic(); audio.tick(); syncAudioBtns(); }
   else if (k === 'p') {
