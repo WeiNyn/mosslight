@@ -2,6 +2,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { CROPS, STEP_H, tileHeight } from './content.js';
 import { rng32 } from './sketch.js';
 import { makeAwning, makeGableRoof, makeLantern, makeWindow } from './details.js';
+import { PATTERN_TEX } from './patterns.js';
 
 export const HALF = 4.5;
 export const INK_COLOR = 0x4b443b;
@@ -89,6 +90,10 @@ export function toonMat(color, extra = {}) {
     ...extra,
   });
   return m;
+}
+
+export function patternMat(color, pattern, extra = {}) {
+  return toonMat(color, { map: PATTERN_TEX[pattern], ...extra });
 }
 
 export function addInk(mesh, { threshold = 22, soft = false } = {}) {
@@ -226,7 +231,7 @@ export function makeCottage3D(rand, mats, winMat, gridSize = 10) {
   addInk(body);
   group.add(body);
 
-  const roof = makeGableRoof(1.3, 1.0, 0.62, mats.roof, toonMat('#6e553e'));
+  const roof = makeGableRoof(1.3, 1.0, 0.62, mats.roof, toonMat('#6e553e'), mats.wall);
   roof.position.y = 0.72;
   group.add(roof);
 

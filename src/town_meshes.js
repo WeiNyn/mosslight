@@ -4,6 +4,9 @@ import {
   makeAwning, makeBalcony, makeBarrel, makeCrate, makeDormer,
   makeGableRoof, makeLantern, makePlanter, makeSign, makeWindow,
 } from './details.js';
+import { PATTERN_TEX } from './patterns.js';
+
+const patternMat = (color, pattern, extra = {}) => toonMat(color, { map: PATTERN_TEX[pattern], ...extra });
 
 const BLOCK_PALETTES = [
   { wall: '#f6ecdc', roof: '#c9795d', trim: '#d9a88e' },
@@ -79,13 +82,13 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
   const autumn = seasonIdx === 2;
   const themePal = BLOCK_PALETTES[(ctx.palette || 0) % BLOCK_PALETTES.length];
 
-  const stoneMat = toonMat(winter ? '#dad7ce' : '#d8cbb2');
-  const woodMat = toonMat('#9c7c58');
-  const darkWoodMat = toonMat('#6e553e');
-  const wallMat = toonMat(winter ? '#f2eee4' : themePal.wall);
-  const roofTerracotta = toonMat(winter ? '#d4a698' : themePal.roof);
-  const roofSlate = toonMat(winter ? '#c8d6dc' : '#6f8594');
-  const roofSage = toonMat(winter ? '#cad8ce' : '#6f8f58');
+  const stoneMat = patternMat(winter ? '#dad7ce' : '#d8cbb2', 'stone');
+  const woodMat = patternMat('#9c7c58', 'timber');
+  const darkWoodMat = patternMat('#6e553e', 'timber');
+  const wallMat = patternMat(winter ? '#f2eee4' : themePal.wall, 'plaster');
+  const roofTerracotta = patternMat(winter ? '#d4a698' : themePal.roof, 'shingles');
+  const roofSlate = patternMat(winter ? '#c8d6dc' : '#6f8594', 'shingles');
+  const roofSage = patternMat(winter ? '#cad8ce' : '#6f8f58', 'shingles');
   const goldMat = toonMat('#e2b84a');
 
   // Stone foundation pad (thicker at Lv 2+)
@@ -244,7 +247,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       }
     }
 
-    const roof = makeGableRoof(w * 1.45, 0.66, level >= 3 ? 0.42 : 0.34, roofTerracotta, darkWoodMat);
+    const roof = makeGableRoof(w * 1.45, 0.66, level >= 3 ? 0.42 : 0.34, roofTerracotta, darkWoodMat, wallMat);
     roof.position.set(0, y0 + totalH, 0);
     group.add(roof);
     snowCap = addSnowCap(group, y0 + totalH + 0.28, ctx.rowhouse ? 1.16 : 0.94, 0.8);

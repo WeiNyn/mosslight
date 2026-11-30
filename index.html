@@ -240,6 +240,14 @@
   </div>
 </div>
 
+<script>
+window.addEventListener('error', (e) => {
+  const box = document.createElement('pre');
+  box.style.cssText = 'position:fixed;left:12px;top:80px;z-index:9999;max-width:90vw;padding:10px 12px;border-radius:8px;background:#4b443b;color:#fff;font:12px/1.4 monospace;white-space:pre-wrap';
+  box.textContent = `Chill Farm failed to start\n${e.message}\n${e.filename}:${e.lineno}`;
+  document.body.appendChild(box);
+});
+</script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

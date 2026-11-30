@@ -8,18 +8,36 @@ function mesh(geometry, material, x = 0, y = 0, z = 0) {
   return m;
 }
 
-export function makeGableRoof(w, d, h, roofMat, trimMat) {
+export function quad(a, b, c, d, material) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...d], 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.computeVertexNormals();
+  return mesh(geometry, material);
+}
+
+export function tri(a, b, c, material) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c], 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0.5, 1], 2));
+  geometry.computeVertexNormals();
+  return mesh(geometry, material);
+}
+
+export function makeGableRoof(w, d, h, roofMat, trimMat, gableMat = roofMat) {
   const g = new THREE.Group();
-  const angle = Math.atan2(h, d * 0.5);
-  const slope = Math.hypot(d * 0.5, h);
-  for (const side of [-1, 1]) {
-    const plane = mesh(new THREE.BoxGeometry(w + 0.1, 0.045, slope * 1.06), roofMat, 0, h * 0.5, side * d * 0.25);
-    plane.rotation.x = side * angle;
-    g.add(plane);
-    const eave = mesh(new THREE.BoxGeometry(w + 0.16, 0.045, 0.055), trimMat, 0, h * 0.06, side * d * 0.52);
+  const hw = w * 0.5;
+  const hd = d * 0.5;
+  g.add(quad([-hw, h, 0], [hw, h, 0], [hw, 0, hd], [-hw, 0, hd], roofMat));
+  g.add(quad([hw, h, 0], [-hw, h, 0], [-hw, 0, -hd], [hw, 0, -hd], roofMat));
+  g.add(tri([hw, h, 0], [hw, 0, hd], [hw, 0, -hd], gableMat));
+  g.add(tri([-hw, h, 0], [-hw, 0, -hd], [-hw, 0, hd], gableMat));
+  for (const z of [-hd, hd]) {
+    const eave = mesh(new THREE.BoxGeometry(w + 0.12, 0.045, 0.055), trimMat, 0, 0.02, z);
     g.add(eave);
   }
-  g.add(mesh(new THREE.BoxGeometry(w + 0.14, 0.05, 0.08), trimMat, 0, h + 0.02, 0));
+  g.add(mesh(new THREE.BoxGeometry(w + 0.1, 0.05, 0.07), trimMat, 0, h + 0.01, 0));
   return g;
 }
 
