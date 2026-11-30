@@ -1040,24 +1040,42 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
 
   if (['stall', 'cafe', 'shop', 'inn'].includes(type)) {
     const joinMask = ctx.marketMask || ctx.joinedMask || 0;
-    const canopyY = y0 + 0.52;
+    const canopyY = y0 + 0.62;
     const canopyMat = toonMat(themePal.roof);
     const trimMat = toonMat(themePal.trim);
     const arms = [
-      [1, 0, -0.44, 0.78, 0.18],
-      [2, 0.44, 0, 0.18, 0.78],
-      [4, 0, 0.44, 0.78, 0.18],
-      [8, -0.44, 0, 0.18, 0.78],
+      [1, 0, -0.48, 0.8, 0.46],
+      [2, 0.48, 0, 0.46, 0.8],
+      [4, 0, 0.48, 0.8, 0.46],
+      [8, -0.48, 0, 0.46, 0.8],
     ];
     for (const [bit, px, pz, bw, bd] of arms) {
       if (!(joinMask & bit)) continue;
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.045, bd), canopyMat);
-      arm.position.set(px, canopyY, pz);
-      addInk(arm, { soft: true });
-      group.add(arm);
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.9, 0.012, bd * 0.35), trimMat);
-      stripe.position.set(px, canopyY + 0.03, pz);
-      group.add(stripe);
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.06, bd), canopyMat);
+      bridge.position.set(px, canopyY, pz);
+      addInk(bridge, { soft: true });
+      group.add(bridge);
+
+      for (let i = -1; i <= 1; i++) {
+        const stripe = new THREE.Mesh(
+          bit & 2 || bit & 8
+            ? new THREE.BoxGeometry(bw * 0.9, 0.014, bd * 0.16)
+            : new THREE.BoxGeometry(bw * 0.16, 0.014, bd * 0.9),
+          trimMat,
+        );
+        stripe.position.set(
+          px + (bit & 2 || bit & 8 ? 0 : i * bw * 0.25),
+          canopyY + 0.04,
+          pz + (bit & 2 || bit & 8 ? i * bd * 0.25 : 0),
+        );
+        group.add(stripe);
+      }
+
+      if (bit === 2 || bit === 4) {
+        const badge = makeSign(canopyMat, goldMat);
+        badge.position.set(bit === 2 ? 0.52 : 0, canopyY + 0.02, bit === 4 ? 0.52 : 0);
+        group.add(badge);
+      }
     }
   }
 
