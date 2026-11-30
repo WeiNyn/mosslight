@@ -153,6 +153,8 @@ Older keys from versions 3–7 are checked if the current key is absent. Invalid
 
 The share format is intentionally smaller than a local save. It is not encrypted and should not be treated as a secure backup. Decoding validates grid length and clamps many values, but malformed input can still throw before validation; callers catch that failure.
 
+Building rotation is stored in local saves, undo snapshots, and share payloads. Older saves and share codes without rotation default to 0°.
+
 ## Audio
 
 `audio.js` uses the Web Audio API directly. Audio starts only after a user gesture unlocks the context.

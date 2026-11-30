@@ -55,7 +55,7 @@ make check
 
 `make test` uses Node's built-in test runner. It covers the farming loop, presets, blueprint previews and scripts, snapshot/restore, save fixtures, malformed saves, and share round trips.
 
-`make smoke` starts a temporary static server and drives a browser through startup, mobile HUD, blueprint preview/queue/undo, script progress, timed Harvest Rush, requested-crop markers, plant → water → harvest, navigation counters, a 12×12 preset, a full 50-step script, and a 320px viewport. It needs the `agent-browser` CLI on `PATH`.
+`make smoke` starts a temporary static server and drives a browser through startup, mobile HUD, blueprint preview/queue/undo, script progress, timed Harvest Rush, requested-crop markers, plant → water → harvest, navigation counters, water blocking, placement previews, keyboard rotation, a 12×12 preset, a full 50-step script, and a 320px viewport. It needs the `agent-browser` CLI on `PATH`.
 
 The browser smoke test uses `window.mosslightDebug`, exposed by `src/main.js`, to inspect and drive deterministic state changes.
 

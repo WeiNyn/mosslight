@@ -85,6 +85,8 @@ Current types cover housing, shops, food, civic buildings, tourism, and maritime
 
 Cottages and Stack Houses can stack floors. Hill Chapels stack to 3, Town Churches to 4, Clocktowers to 5, and Town Halls to 4. Each floor increases morning income and makes the landmark taller; stacked landmarks gain new base tiers, windows, and chapel buttresses.
 
+Use **T**, the placement **Rotate** button, or the inspector **Rotate** action to turn buildings in 90° steps. Hovering with a building, decoration, or terrain tool shows a translucent preview; red previews mark invalid placements.
+
 Place two matching landmarks — Chapel, Church, Clocktower, or Town Hall — on adjacent tiles at the same height and they auto-expand into one larger building block. The joined footprint replaces the separate meshes with a shared façade, wider roof, and a central steeple, clock, or civic dome. Mixed landmark types stay separate. Adjacent houses can join into rowhouses, while market stalls and plazas can form a bazaar. Some landmarks change appearance or behaviour on high terrain or at maximum level.
 
 Settlement tier depends on total building count:

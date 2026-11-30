@@ -214,6 +214,42 @@ try {
   assert.equal(waterNav.pondBlocked, true);
   console.log('✓ water navigation blocked; bridges passable');
 
+  const previews = evalExpr(`(() => {
+    const d = window.mosslightDebug;
+    const s = d.state;
+    const i = s.tiles.findIndex((t) => !t.crop && !t.decor && !t.building);
+    const hover = { x: i % s.gridSize, y: Math.floor(i / s.gridSize) };
+    s.sandbox = true;
+    s.tool = 'town:cottage';
+    d.world.render(s, d.cam, performance.now(), { hover, placementRotation: 90 });
+    const town = d.world.eventVisualStats().placementPreview;
+    s.tool = 'decor:tree';
+    d.world.render(s, d.cam, performance.now(), { hover, placementRotation: 90 });
+    const decor = d.world.eventVisualStats().placementPreview;
+    s.tool = 'raise';
+    d.world.render(s, d.cam, performance.now(), { hover, placementRotation: 90 });
+    const terrain = d.world.eventVisualStats().placementPreview;
+    s.tool = 'seed';
+    d.world.render(s, d.cam, performance.now(), { hover: { x: -1, y: -1 }, placementRotation: 90 });
+    const hidden = d.world.eventVisualStats().placementPreview;
+    return { town, decor, terrain, hidden };
+  })()`);
+  assert.equal(previews.town, 'town');
+  assert.equal(previews.decor, 'decor');
+  assert.equal(previews.terrain, 'terrain');
+  assert.equal(previews.hidden, '');
+  console.log('✓ building, decor, and terrain hover previews');
+
+  evalExpr(`(window.mosslightDebug.state.tool = 'town:cottage', true)`);
+  runAgent(['wait', '250']);
+  assert.equal(evalExpr(`document.getElementById('rotatebuild').hidden`), false);
+  assert.equal(evalExpr(`document.getElementById('rotatebuild').textContent`), '↻ 0°');
+  runAgent(['press', 't']);
+  runAgent(['wait', '250']);
+  assert.equal(evalExpr(`document.getElementById('rotatebuild').textContent`), '↻ 90°');
+  evalExpr(`(window.mosslightDebug.state.tool = 'seed', true)`);
+  console.log('✓ keyboard placement rotation');
+
   const preset = evalExpr(`(() => {
     const d = window.mosslightDebug;
     d.applyPreset(d.state, 'winter');

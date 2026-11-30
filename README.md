@@ -16,6 +16,7 @@ The current version includes:
 - Five crops, watering, soil fertility, harvest bonuses, and automated planting.
 - Ten ring buildings with upgrades, twin merges, and neighbour combos.
 - Seventeen town building types, floor stacking, LittleCity-style auto-expanding landmark blocks, settlement tiers, and town income.
+- Rotatable buildings with live placement previews for buildings, decorations, and terrain.
 - Terrain sculpting from Lowland to Summit, roads, brooks, bridges, and waterfalls.
 - Discoverable Wonders, letters, rewards, nine farm presets, six phased blueprint scripts, and sandbox mode.
 - Farm animals, wildlife, villagers, boats, cargo-ship visits, and grid-based pathfinding around obstacles.
@@ -61,6 +62,7 @@ Use a modern browser with WebGL 2 support. Serve the project over HTTP; opening 
 | Click a plot or object | Use the selected tool or interact |
 | `Q` / `E` or left / right arrows | Rotate camera |
 | `R` | Reset camera |
+| `T` | Rotate building placement 90° |
 | `B` | Toggle brush mode |
 | Hold `Shift` while brushing | Temporarily use the brush |
 | `Tab` | Cycle Farm, Roads, Decor, Town, Terrain tabs |

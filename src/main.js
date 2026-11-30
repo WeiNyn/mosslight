@@ -18,7 +18,7 @@ import {
   greetAnimal, gridOf, harvestYield, hasTownBuilding, isAnimalsFed, isSlotMerged, landmarkClusters, loadState,
   mergedPairs, previewCombos, previewMerges, repairTarget, resetFarm, restoreSnapshot,
   saveState, seasonOf, settlementTier, snapshotState, stackTileBuilding, tapSlot, tapTile,
-  tileAt, tileElev, timeOfDay, totalStoredSeeds, townContext, triggerDynamicEvent,
+  tileAt, tileElev, timeOfDay, totalStoredSeeds, townContext, triggerDynamicEvent, rotateBuilding,
   upgradeBuilding, upgradeTileBuilding, weatherOf,
 } from './game.js';
 
@@ -35,6 +35,7 @@ const el = {
   eventtag: document.getElementById('eventtag'),
   modetag: document.getElementById('modetag'),
   modetagtext: document.getElementById('modetagtext'),
+  rotatebuild: document.getElementById('rotatebuild'),
   cancelbuild: document.getElementById('cancelbuild'),
   rotleft: document.getElementById('rotleft'),
   rotright: document.getElementById('rotright'),
@@ -60,6 +61,7 @@ const el = {
   inspextra: document.getElementById('inspextra'),
   inspupgrade: document.getElementById('inspupgrade'),
   inspstack: document.getElementById('inspstack'),
+  insprotate: document.getElementById('insprotate'),
   insprepair: document.getElementById('insprepair'),
   inspmove: document.getElementById('inspmove'),
   inspdemolish: document.getElementById('inspdemolish'),
@@ -217,6 +219,7 @@ function framePreset(id) {
 
 let hover = { x: -1, y: -1 };
 let buildHover = -1;
+let placementRotation = 0;
 let inspected = null; // null | { kind: 'slot', slot } | { kind: 'tile', x, y }
 let lastDay = state.day;
 let hintTimer = 0;
@@ -276,6 +279,17 @@ function buildType() {
 
 function moveFromSlot() {
   return String(state.tool).startsWith('move:') ? Number(state.tool.slice(5)) : -1;
+}
+
+function rotatePlacement() {
+  if (!buildType() && !String(state.tool).startsWith('town:')) {
+    setHint('Select a building tool to rotate placement.');
+    return;
+  }
+  placementRotation = (placementRotation + 90) % 360;
+  audio.tick();
+  refreshUi(true);
+  setHint(`Placement rotated to ${placementRotation}°.`);
 }
 
 function slotToolType() {
@@ -586,7 +600,7 @@ const MUTATING_KINDS = new Set([
 
 function actOnTile(x, y, sx, sy, { deferUndo = false } = {}) {
   const preSnap = deferUndo ? null : snapshotState(state);
-  const res = tapTile(state, x, y);
+  const res = tapTile(state, x, y, placementRotation);
   const pos = world.worldPosOfTile(x, y);
 
   if (res.kind === 'inspect-building') {
@@ -729,7 +743,7 @@ function act(sx, sy) {
     }
     const slot = picked.slot;
     const preSnap = snapshotState(state);
-    const res = tapSlot(state, slot);
+    const res = tapSlot(state, slot, placementRotation);
     const pos = world.worldPosOfSlot(slot);
     if (res.kind === 'build' || res.kind === 'move') {
       pushUndo(preSnap);
@@ -973,6 +987,8 @@ function openSlotInspector(slot) {
   el.inspextra.hidden = true;
   el.inspextra.innerHTML = '';
   el.inspstack.hidden = true;
+  el.insprotate.hidden = false;
+  el.insprotate.textContent = `Rotate (${b.rotation || 0}°)`;
   if (b.damaged) {
     const rcost = state.sandbox ? 0 : (hasTownBuilding(state, 'firehouse') ? Math.round(REPAIR_COST * 0.5) : REPAIR_COST);
     el.insprepair.hidden = false;
@@ -1217,6 +1233,8 @@ function openTileInspector(x, y) {
   if (lvl >= 3) invested += townUpgradeCost(b.type, 2);
   const refund = state.sandbox ? 0 : Math.round(invested * 0.5);
   el.inspmove.hidden = true;
+  el.insprotate.hidden = false;
+  el.insprotate.textContent = `Rotate (${b.rotation || 0}°)`;
   el.inspdemolish.textContent = refund > 0 ? `Demolish (+${refund}◎)` : 'Demolish';
   el.inspector.hidden = false;
 }
@@ -1277,6 +1295,26 @@ el.inspstack.addEventListener('click', () => {
   } else if (res.kind === 'max-floors') {
     setHint(`Already at ${res.floors}F maximum height.`);
   }
+});
+el.insprotate.addEventListener('click', () => {
+  if (!inspected) return;
+  const preSnap = snapshotState(state);
+  const res = rotateBuilding(state, inspected);
+  if (res.kind !== 'rotate') return;
+  pushUndo(preSnap);
+  audio.tick();
+  const pos = inspected.kind === 'slot'
+    ? world.worldPosOfSlot(inspected.slot)
+    : world.worldPosOfTile(inspected.x, inspected.y);
+  if (inspected.kind === 'slot') world.pulseSlot(inspected.slot);
+  else world.pulseTile(inspected.x, inspected.y, 'plant');
+  world.spawnFx('ring', pos);
+  world.spawnFx('text', pos, { text: `↻ ${res.rotation}°` });
+  setHint(`Building rotated to ${res.rotation}°.`);
+  if (inspected.kind === 'slot') openSlotInspector(inspected.slot);
+  else openTileInspector(inspected.x, inspected.y);
+  refreshUi(true);
+  saveTimer = 4;
 });
 el.insprepair.addEventListener('click', () => {
   if (!inspected) return;
@@ -1615,10 +1653,10 @@ function refreshUi(force) {
     state.tab, state.sandbox ? 1 : 0, state.brush ? 1 : 0, state.speed, fed ? 1 : 0,
     N, tier.name, tier.count, discCount, letterCount, unreadAlmanac ? 1 : 0,
     undoStack.length, clockWord(timeOfDay(state)), Object.keys(state.upgrades).join(','),
-    Object.values(state.buildings).map((b) => `${b.type}${b.level || 1}${b.damaged ? '!' : ''}`).join(','),
+    Object.values(state.buildings).map((b) => `${b.type}${b.level || 1}${b.rotation || 0}${b.damaged ? '!' : ''}`).join(','),
     ev || '', state.timeMode, state.weatherOverride, state.hazardsEnabled ? 1 : 0,
     evInfo ? `${evInfo.type}:${evInfo.progress}:${evInfo.crop || ''}:${Math.ceil(evInfo.remainingMs / 1000)}` : '',
-    totalStoredSeeds(state), state.feedStorage?.stock || 0,
+    totalStoredSeeds(state), state.feedStorage?.stock || 0, placementRotation,
   ].join('|');
   if (!force && key === lastUiKey) return;
   lastUiKey = key;
@@ -1665,9 +1703,18 @@ function refreshUi(force) {
     el.eventtag.hidden = true;
   }
 
+  const townKey = String(state.tool).startsWith('town:') ? state.tool.slice(5) : null;
+  const canRotatePlacement = Boolean(bt || townKey);
+  el.rotatebuild.hidden = !canRotatePlacement;
+  el.rotatebuild.textContent = `↻ ${placementRotation}°`;
+
   if (bt && BUILDINGS[bt]) {
     const costStr = state.sandbox ? 'Free' : `${BUILDINGS[bt].cost}◎`;
     el.modetagtext.textContent = `Place ${BUILDINGS[bt].name} (${costStr}) on a spot around the field`;
+    el.modetag.hidden = false;
+  } else if (townKey && TOWN_BUILDINGS[townKey]) {
+    const costStr = state.sandbox ? 'Free' : `${TOWN_BUILDINGS[townKey].cost}◎`;
+    el.modetagtext.textContent = `Place ${TOWN_BUILDINGS[townKey].name} (${costStr}) · ${placementRotation}°`;
     el.modetag.hidden = false;
   } else if (mf >= 0 && state.buildings[mf]) {
     el.modetagtext.textContent = `Move ${BUILDINGS[mf].name} to another ring spot`;
@@ -2331,6 +2378,7 @@ function cancelSlotMode() {
   refreshUi(true);
 }
 
+el.rotatebuild.addEventListener('click', rotatePlacement);
 el.cancelbuild.addEventListener('click', () => { audio.tick(); cancelSlotMode(); });
 el.rotleft.addEventListener('click', () => { audio.tick(); cam.targetYaw -= Math.PI / 4; });
 el.rotright.addEventListener('click', () => { audio.tick(); cam.targetYaw += Math.PI / 4; });
@@ -2419,6 +2467,8 @@ window.addEventListener('keydown', (e) => {
     audio.tick();
     state.brush = !state.brush;
     refreshUi(true);
+  } else if (k === 't') {
+    rotatePlacement();
   } else if (k === 'j') {
     openAlmanac();
   } else if (k === 'g') {
@@ -2531,6 +2581,7 @@ function frame(now) {
     buildMode: buildType(),
     buildHover,
     moveFrom: moveFromSlot(),
+    placementRotation,
   });
 
   uiClock += dt;

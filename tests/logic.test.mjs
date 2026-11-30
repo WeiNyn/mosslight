@@ -4,10 +4,35 @@ import assert from 'node:assert/strict';
 import {
   advance, advanceBuildScript, applyPreset, autoHarvestAt, blueprintPreview, buildScriptInfo, createState,
   dailyIncome, decodeShareState, dynamicEventInfo, encodeShareState, landmarkClusters, loadState, restoreSnapshot, saveState,
-  snapshotState, stackTileBuilding, startBuildScript, tapTile, tileAt, triggerDynamicEvent,
+  snapshotState, stackTileBuilding, startBuildScript, tapSlot, tapTile, tileAt, triggerDynamicEvent, rotateBuilding,
 } from '../src/game.js';
 import { BLUEPRINT_ORDER, DECORS, PRESET_ORDER } from '../src/content.js';
 import { malformedSaveFixture, v3SaveFixture, v8SaveFixture } from './fixtures.mjs';
+
+test('building rotation persists through saves, shares, and inspector changes', () => {
+  const s = createState();
+  s.sandbox = true;
+  s.tool = 'town:cottage';
+  const i = s.tiles.findIndex((t) => !t.crop && !t.decor && !t.building);
+  const x = i % s.gridSize;
+  const y = Math.floor(i / s.gridSize);
+  tapTile(s, x, y, 90);
+  assert.equal(tileAt(s, x, y).building.rotation, 90);
+
+  localStorage.clear();
+  saveState(s);
+  const loaded = loadState();
+  assert.equal(loaded.tiles[i].building.rotation, 90);
+  const shared = createState();
+  assert.equal(decodeShareState(shared, encodeShareState(s)), true);
+  assert.equal(shared.tiles[i].building.rotation, 90);
+
+  assert.equal(rotateBuilding(loaded, { kind: 'tile', x, y }).rotation, 180);
+  assert.equal(loaded.tiles[i].building.rotation, 180);
+  loaded.tool = 'build:barn';
+  tapSlot(loaded, 0, 270);
+  assert.equal(loaded.buildings[0].rotation, 270);
+});
 
 test('starter farm has a composed approach and garden without blocking crops', () => {
   const s = createState();

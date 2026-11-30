@@ -611,11 +611,12 @@ function joinedClusters(state, kinds, kind, sameType = false) {
           level: b.level || 1,
           floors: Math.max(1, Math.min(townMaxFloors(b.type), b.floors || 1)),
           palette: Number.isInteger(b.palette) ? b.palette : (c.x * 3 + c.y * 5) % 6,
+          rotation: normalizeRotation(b.rotation),
           damaged: Boolean(b.damaged),
         };
       }).sort((a, b) => a.y - b.y || a.x - b.x);
       const lead = cells[0];
-      const sig = cells.map((c) => `${c.x},${c.y}:${c.type}:${c.level}:${c.floors}:${c.palette}:${c.damaged ? 1 : 0}`).join('|');
+      const sig = cells.map((c) => `${c.x},${c.y}:${c.type}:${c.level}:${c.floors}:${c.palette}:${c.rotation}:${c.damaged ? 1 : 0}`).join('|');
       out.push({ kind, id: `${kind}:${lead.y * N + lead.x}:${sig}`, lead, cells, h });
     }
   }
@@ -1289,7 +1290,7 @@ export function expandLand(state) {
   return { kind: 'expand', gridSize: newN, cost };
 }
 
-export function tapTile(state, x, y) {
+export function tapTile(state, x, y, rotation = 0) {
   const tile = tileAt(state, x, y);
   if (!tile) return { kind: 'none' };
 
@@ -1348,6 +1349,7 @@ export function tapTile(state, x, y) {
       level: 1,
       floors: 1,
       palette: (x * 3 + y * 5) % 6,
+      rotation: normalizeRotation(rotation),
       builtAt: Date.now(),
     };
     tile.tilled = false;
@@ -1477,7 +1479,7 @@ export function moveBuilding(state, fromSlot, toSlot) {
   return { kind: 'move', key: b.type, combo, merge: mergePair ? mergePair.type : null };
 }
 
-export function tapSlot(state, slot) {
+export function tapSlot(state, slot, rotation = 0) {
   if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS.length) return { kind: 'none' };
   if (String(state.tool).startsWith('move:')) {
     const fromSlot = Number(state.tool.slice(5));
@@ -1492,10 +1494,21 @@ export function tapSlot(state, slot) {
   state.coins -= cost;
   const beforeCombos = builtCombos(state);
   const beforeMerges = mergedPairs(state).map((m) => `${m.type}:${m.a}-${m.b}`);
-  state.buildings[slot] = { type: key, level: 1, builtAt: Date.now() };
+  state.buildings[slot] = { type: key, level: 1, rotation: normalizeRotation(rotation), builtAt: Date.now() };
   const combo = builtCombos(state).find((id) => !beforeCombos.includes(id)) || null;
   const mergePair = mergedPairs(state).find((m) => !beforeMerges.includes(`${m.type}:${m.a}-${m.b}`));
   return { kind: 'build', key, combo, merge: mergePair ? mergePair.type : null };
+}
+
+export function rotateBuilding(state, target) {
+  const b = target?.kind === 'tile'
+    ? tileAt(state, target.x, target.y)?.building
+    : target?.kind === 'slot'
+      ? state.buildings?.[target.slot]
+      : null;
+  if (!b) return { kind: 'none' };
+  b.rotation = normalizeRotation((b.rotation || 0) + 90);
+  return { kind: 'rotate', rotation: b.rotation };
 }
 
 export function upgradeBuilding(state, slot) {
@@ -2081,7 +2094,7 @@ export function encodeShareState(state) {
     w: state.weatherOverride,
     sb: state.sandbox ? 1 : 0,
     u: Object.keys(state.upgrades).filter((k) => state.upgrades[k]),
-    b: Object.entries(state.buildings).map(([s, b]) => [Number(s), b.type, b.level || 1]),
+    b: Object.entries(state.buildings).map(([s, b]) => [Number(s), b.type, b.level || 1, b.rotation || 0]),
     t: state.tiles.map((t) => [
       t.h,
       t.decor || '',
@@ -2092,6 +2105,7 @@ export function encodeShareState(state) {
       t.building ? (t.building.level || 1) : 0,
       t.building ? (t.building.floors || 1) : 1,
       t.building ? (t.building.palette || 0) : 0,
+      t.building ? (t.building.rotation || 0) : 0,
     ]),
   };
   const json = JSON.stringify(payload);
@@ -2136,6 +2150,7 @@ export function decodeShareState(state, code) {
           level: Math.max(1, Math.min(BUILDING_MAX_LEVEL, Number(entry[6]) || 1)),
           floors: def.stackable ? Math.max(1, Math.min(maxF, Number(entry[7]) || 1)) : 1,
           palette: Number.isInteger(entry[8]) ? entry[8] % 6 : (x * 3 + y * 5) % 6,
+          rotation: normalizeRotation(entry[9]),
           builtAt: Date.now(),
         };
       }
@@ -2158,9 +2173,9 @@ export function decodeShareState(state, code) {
   const buildings = {};
   for (const item of data.b || []) {
     if (!Array.isArray(item)) continue;
-    const [slot, type, lvl] = item;
+    const [slot, type, lvl, rotation] = item;
     if (Number.isInteger(slot) && slot >= 0 && slot < SLOTS.length && BUILDINGS[type]) {
-      buildings[slot] = { type, level: Math.max(1, Math.min(BUILDING_MAX_LEVEL, Number(lvl) || 1)), builtAt: Date.now() };
+      buildings[slot] = { type, level: Math.max(1, Math.min(BUILDING_MAX_LEVEL, Number(lvl) || 1)), rotation: normalizeRotation(rotation), builtAt: Date.now() };
     }
   }
 
@@ -2190,6 +2205,11 @@ function clamp01(v) {
   return Math.max(0, Math.min(1, v));
 }
 
+function normalizeRotation(value) {
+  const quarterTurns = Math.round((Number(value) || 0) / 90);
+  return ((quarterTurns * 90) % 360 + 360) % 360;
+}
+
 function loadTiles(data, N) {
   if (!Array.isArray(data.tiles) || data.tiles.length !== N * N) return null;
   return data.tiles.map((t, i) => {
@@ -2204,6 +2224,7 @@ function loadTiles(data, N) {
           level: Math.max(1, Math.min(BUILDING_MAX_LEVEL, Number(t.building.level) || 1)),
           floors: def.stackable ? Math.max(1, Math.min(def.maxFloors || MAX_FLOORS, Number(t.building.floors) || 1)) : 1,
           palette: Number.isInteger(t.building.palette) ? t.building.palette % 6 : (x * 3 + y * 5) % 6,
+          rotation: normalizeRotation(t.building.rotation),
           damaged: Boolean(t.building.damaged),
           builtAt: Number(t.building.builtAt) || Date.now(),
         }
@@ -2262,6 +2283,7 @@ export function loadState() {
         buildings[slot] = {
           type: b.type,
           level: lvl,
+          rotation: normalizeRotation(b.rotation),
           damaged: Boolean(b.damaged),
           builtAt: Number(b.builtAt) || Date.now(),
         };

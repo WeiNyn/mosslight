@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import {
-  CROPS, SEASONS, BUILDINGS, STEP_H, tileHeight, slotHeight, slotsForGrid,
+  CROPS, SEASONS, BUILDINGS, DECORS, MAX_HEIGHT, ROAD_TYPES, STEP_H, TOWN_BUILDINGS, tileHeight, slotHeight, slotsForGrid,
 } from './content.js';
 import { rng32, mixHex } from './sketch.js';
 import {
@@ -8,7 +8,7 @@ import {
   eventOf, gridOf, hasBuilding, hasTownBuilding, homesteadClusters, isSlotMerged,
   marketRowClusters, maxTownBuildingLevel, mergedPairs, pathStairs, previewCombos, previewMerges,
   landmarkClusters,
-  rowHouseClusters, seasonOf, settlementTier, tileElev, timeOfDay, townContext, weatherOf,
+  rowHouseClusters, seasonOf, settlementTier, tileAt, tileElev, timeOfDay, townContext, weatherOf,
 } from './game.js';
 import {
   addInk, cellHeight, clearGroup, disposeObject3D, gridToWorld, halfOf,
@@ -62,6 +62,67 @@ function smooth(a, b, x) {
 
 function lerpExp(a, b, rate, dtSec) {
   return a + (b - a) * (1 - Math.exp(-dtSec * rate));
+}
+
+function placementPreview(state, x, y) {
+  const tile = tileAt(state, x, y);
+  if (!tile) return null;
+  const tool = String(state.tool);
+  if (tool.startsWith('town:')) {
+    const key = tool.slice(5);
+    const def = TOWN_BUILDINGS[key];
+    if (!def) return null;
+    const canStack = Boolean(tile.building && tile.building.type === key && def.stackable);
+    return {
+      kind: 'town', key,
+      valid: !tile.crop && !tile.decor && (!tile.building || canStack),
+    };
+  }
+  if (tool.startsWith('decor:')) {
+    const key = tool.slice(6);
+    if (!DECORS[key]) return null;
+    const morphsToBridge = (ROAD_TYPES.includes(key) && tile.decor === 'brook')
+      || (key === 'brook' && ROAD_TYPES.includes(tile.decor));
+    return {
+      kind: 'decor',
+      key: morphsToBridge ? 'bridge' : key,
+      valid: !tile.crop && !tile.building,
+    };
+  }
+  const h = tileElev(state, x, y);
+  if (tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'grass') {
+    const targetH = tool === 'raise' ? h + 1 : tool === 'lower' ? h - 1 : 1;
+    const valid = tool === 'raise' ? h < MAX_HEIGHT
+      : tool === 'lower' ? h > 0
+        : tool === 'level' ? h !== 1
+          : !tile.crop && !tile.decor && !tile.building && tile.tilled;
+    return { kind: 'terrain', key: tool, targetH, valid };
+  }
+  return null;
+}
+
+function makeGhost(group, valid) {
+  const tint = new THREE.Color(valid ? 0xffffff : 0xe26b4f);
+  group.traverse((obj) => {
+    if (!obj.material) return;
+    const cloneMaterial = (material) => {
+      const copy = material.clone();
+      copy.transparent = true;
+      copy.opacity = valid ? 0.42 : 0.5;
+      copy.depthWrite = false;
+      copy.depthTest = false;
+      copy.userData.shared = false;
+      if (copy.color) copy.color.lerp(tint, valid ? 0 : 0.65);
+      return copy;
+    };
+    obj.material = Array.isArray(obj.material)
+      ? obj.material.map(cloneMaterial)
+      : cloneMaterial(obj.material);
+    obj.castShadow = false;
+    obj.receiveShadow = false;
+    obj.renderOrder = 4;
+  });
+  return group;
 }
 
 export function initWorld(canvas, fxLayer, {
@@ -258,6 +319,25 @@ export function initWorld(canvas, fxLayer, {
     worldGroup.add(g);
     ghosts[key] = g;
   }
+
+  let tileGhost = null;
+  let tileGhostSig = '';
+  let visiblePreviewKind = '';
+  const terrainGhost = new THREE.Group();
+  const terrainFillMat = new THREE.MeshBasicMaterial({
+    color: 0x7fa85d, transparent: true, opacity: 0.2, depthWrite: false, depthTest: false,
+  });
+  const terrainLineMat = new THREE.LineBasicMaterial({
+    color: 0x66864f, transparent: true, opacity: 0.8, depthWrite: false, depthTest: false,
+  });
+  const terrainBox = new THREE.BoxGeometry(0.96, 1, 0.96);
+  const terrainFill = new THREE.Mesh(terrainBox, terrainFillMat);
+  const terrainEdges = new THREE.LineSegments(new THREE.EdgesGeometry(terrainBox), terrainLineMat);
+  terrainFill.renderOrder = 4;
+  terrainEdges.renderOrder = 5;
+  terrainGhost.add(terrainFill, terrainEdges);
+  terrainGhost.visible = false;
+  worldGroup.add(terrainGhost);
 
   /* ------------------------ FX & Living World */
   const fxList = [];
@@ -1230,6 +1310,63 @@ export function initWorld(canvas, fxLayer, {
     return slotVisuals[slot] ? slotVisuals[slot].pos.clone() : new THREE.Vector3();
   }
 
+  function updatePlacementPreview(state, hover, seasonIdx, rotation) {
+    visiblePreviewKind = '';
+    terrainGhost.visible = false;
+    const preview = hover && hover.x >= 0 && hover.y >= 0
+      ? placementPreview(state, hover.x, hover.y)
+      : null;
+    if (!preview) {
+      if (tileGhost) tileGhost.visible = false;
+      return;
+    }
+
+    const N = gridOf(state);
+    const p = gridToWorld(hover.x, hover.y, tileElev(state, hover.x, hover.y), N);
+    p.y += 0.04;
+    if (preview.kind === 'terrain') {
+      if (tileGhost) tileGhost.visible = false;
+      const targetH = Math.max(0, Math.min(MAX_HEIGHT, preview.targetH));
+      const height = Math.max(0.14, targetH * STEP_H - blockBaseY);
+      terrainGhost.scale.set(1, height, 1);
+      terrainGhost.position.set(p.x, blockBaseY + height / 2, p.z);
+      terrainFillMat.color.setHex(preview.valid ? 0x7fa85d : 0xd46750);
+      terrainLineMat.color.setHex(preview.valid ? 0x66864f : 0xb84e3c);
+      terrainGhost.visible = true;
+      visiblePreviewKind = 'terrain';
+      return;
+    }
+
+    const sig = `${preview.kind}:${preview.key}:${preview.valid}:${seasonIdx}:${hover.x}:${hover.y}:${rotation}`;
+    if (!tileGhost || tileGhostSig !== sig) {
+      if (tileGhost) {
+        worldGroup.remove(tileGhost);
+        disposeObject3D(tileGhost);
+      }
+      let group;
+      if (preview.kind === 'town') {
+        const def = TOWN_BUILDINGS[preview.key];
+        const ctx = townContext(state, hover.x, hover.y);
+        const existing = tileAt(state, hover.x, hover.y)?.building;
+        ctx.palette = (hover.x * 3 + hover.y * 5) % 6;
+        ctx.floors = existing?.type === preview.key && def.stackable
+          ? Math.min(def.maxFloors || MAX_FLOORS, (existing.floors || 1) + 1)
+          : 1;
+        group = makeTownBuilding3D(preview.key, existing?.level || 1, ctx, buildingWinMat, seasonIdx).group;
+        group.rotation.y = rotation * Math.PI / 180;
+      } else {
+        group = makeDecor3D(preview.key, decorNeighbors(state, hover.x, hover.y, preview.key), seasonIdx, buildingWinMat).group;
+      }
+      group.position.y = 0.05;
+      tileGhost = makeGhost(group, preview.valid);
+      tileGhostSig = sig;
+      worldGroup.add(tileGhost);
+    }
+    tileGhost.position.copy(p);
+    tileGhost.visible = true;
+    visiblePreviewKind = preview.kind;
+  }
+
   /* ------------------------ frame sync & render */
   function syncSeason(si) {
     if (si === curSeason) return;
@@ -1260,7 +1397,7 @@ export function initWorld(canvas, fxLayer, {
 
   let simClock = 0;
 
-  function render(state, cam, now, { hover = null, buildMode = null, buildHover = -1, moveFrom = -1 } = {}) {
+  function render(state, cam, now, { hover = null, buildMode = null, buildHover = -1, moveFrom = -1, placementRotation = 0 } = {}) {
     const dtSec = Math.min(0.08, Math.max(0.001, (now - (render.lastNow || now)) / 1000));
     render.lastNow = now;
     const effSpeed = state.speed === 0 ? 0 : state.speed === 2 ? 2 : 1;
@@ -1651,7 +1788,7 @@ export function initWorld(canvas, fxLayer, {
       if (tb && !follower) {
         const ctx = townContext(state, ts.x, ts.y);
         const tbSig = [
-          tb.type, tb.level || 1, ctx.floors, ctx.palette, ctx.stackMask, ctx.skybridgeMask,
+          tb.type, tb.level || 1, tb.rotation || 0, ctx.floors, ctx.palette, ctx.stackMask, ctx.skybridgeMask,
           ctx.joinedMask, ctx.marketMask, ctx.rowhouse ? 1 : 0, ctx.adjacentSame,
           ctx.nearPath ? 1 : 0, ctx.nearSquare ? 1 : 0,
           ctx.h >= 6 ? 2 : ctx.h >= 5 ? 1 : 0, ctx.pathMask, tb.damaged ? 1 : 0, si,
@@ -1679,6 +1816,7 @@ export function initWorld(canvas, fxLayer, {
           ts.buildingSlot = { sig: tbSig, built };
         }
         const tbBuilt = ts.buildingSlot.built;
+        if (!cluster) tbBuilt.group.rotation.y = (tb.rotation || 0) * Math.PI / 180;
         if (tbBuilt.snowCap) tbBuilt.snowCap.visible = si === 3;
         if (tbBuilt.glowDisc) updateGlowDisc(tbBuilt.glowDisc, night);
         if (tbBuilt.anim?.water) {
@@ -1765,11 +1903,13 @@ export function initWorld(canvas, fxLayer, {
       townLight.intensity = 0;
     }
 
-    // Tile hover ring
+    // Tile hover ring and placement preview
     if (hoverRing) {
       if (!buildMode && moveFrom < 0 && hover && hover.x >= 0 && hover.x < N && hover.y >= 0 && hover.y < N) {
         const ts = tileStates[hover.y * N + hover.x];
         if (ts) {
+          const preview = placementPreview(state, hover.x, hover.y);
+          hoverRing.material.color.setHex(preview && !preview.valid ? 0xd46750 : 0xefa846);
           hoverRing.position.set(ts.mesh.position.x, ts.mesh.position.y + 0.06, ts.mesh.position.z);
           hoverRing.visible = true;
         } else hoverRing.visible = false;
@@ -1777,6 +1917,7 @@ export function initWorld(canvas, fxLayer, {
         hoverRing.visible = false;
       }
     }
+    updatePlacementPreview(state, hover, si, placementRotation);
 
     // Sync 16 slots & buildings
     const slotMode = buildMode || (moveFrom >= 0 && state.buildings[moveFrom]?.type);
@@ -1789,7 +1930,7 @@ export function initWorld(canvas, fxLayer, {
       if (b) {
         pad.visible = false;
         const merged = isSlotMerged(state, i);
-        const sig = `${b.type}:${b.level || 1}:${merged ? 1 : 0}:${b.damaged ? 1 : 0}`;
+        const sig = `${b.type}:${b.level || 1}:${b.rotation || 0}:${merged ? 1 : 0}:${b.damaged ? 1 : 0}`;
         if (sv.sig !== sig) {
           while (sv.anchor.children.length) {
             const ch = sv.anchor.children[0];
@@ -1810,6 +1951,7 @@ export function initWorld(canvas, fxLayer, {
           sv.dmgOverlay = dmgOverlay;
         }
         if (sv.snowCap) sv.snowCap.visible = si === 3;
+        sv.anchor.rotation.y = slotFacing(i) + (b.rotation || 0) * Math.PI / 180;
         if (sv.glowDisc) updateGlowDisc(sv.glowDisc, night);
         if (sv.dmgOverlay) {
           for (const p of sv.dmgOverlay.puffs) {
@@ -1893,7 +2035,7 @@ export function initWorld(canvas, fxLayer, {
           pad.material.opacity = hovered ? 0.72 : 0.32 + 0.18 * pulse;
           if (hovered && ghosts[slotMode]) {
             ghosts[slotMode].position.copy(sv.pos);
-            ghosts[slotMode].rotation.y = slotFacing(i);
+            ghosts[slotMode].rotation.y = slotFacing(i) + placementRotation * Math.PI / 180;
             ghosts[slotMode].visible = true;
           }
         } else {
@@ -2223,7 +2365,7 @@ export function initWorld(canvas, fxLayer, {
     resetLivingStats: living.resetStats,
     isWalkableAt: living.isWalkableAt,
     isWaterAt: living.isWaterAt,
-    eventVisualStats: () => ({ orderMarkers: visibleOrderMarkers }),
+    eventVisualStats: () => ({ orderMarkers: visibleOrderMarkers, placementPreview: visiblePreviewKind }),
     worldPosOfTile,
     worldPosOfSlot,
     capturePostcard,
