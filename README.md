@@ -6,6 +6,8 @@ Inspired by the compact, satisfying town-building feel of [LittleCity.io](https:
 
 ## Status
 
+**Play online:** https://weinyn.github.io/mosslight/
+
 Playable prototype. No account, backend, package install, or build step required.
 
 The current version includes:
