@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { addInk, addRoofShingles, INK_SOFT_MAT, makeGlowDisc, toonMat } from './meshes.js';
+import { addInk, addRoofShingles, INK_STRIP_MAT, makeGlowDisc, toonMat } from './meshes.js';
 
 const BLOCK_PALETTES = [
   { wall: '#f6ecdc', roof: '#c9795d', trim: '#d9a88e' },
@@ -84,18 +84,25 @@ function addStreetDetails(group, type, y0, mats) {
 }
 
 function addFacadeMarks(group, y0, topY) {
-  const points = [];
-  const frontZ = 0.335;
+  const z = 0.34;
   const top = Math.min(topY - 0.12, y0 + 0.78);
-  for (const x of [-0.29, 0.29]) {
-    points.push(new THREE.Vector3(x, y0 + 0.06, frontZ), new THREE.Vector3(x, top, frontZ));
+  const strip = (w, h, x, y, depth = 0.012) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), INK_STRIP_MAT);
+    m.position.set(x, y, z);
+    group.add(m);
+    return m;
+  };
+  for (const x of [-0.29, 0.29]) strip(0.014, top - y0 - 0.06, x, (top + y0 + 0.06) * 0.5);
+  for (const y of [y0 + 0.09, y0 + 0.18]) strip(0.14, 0.013, 0, y);
+  for (const x of [-0.14, 0.14]) {
+    const wy = y0 + 0.28;
+    strip(0.16, 0.013, x, wy - 0.09);
+    strip(0.16, 0.013, x, wy + 0.09);
+    strip(0.013, 0.19, x - 0.08, wy);
+    strip(0.013, 0.19, x + 0.08, wy);
+    strip(0.013, 0.18, x, wy);
   }
-  for (const y of [y0 + 0.09, y0 + 0.18]) {
-    points.push(new THREE.Vector3(-0.07, y, frontZ), new THREE.Vector3(0.07, y, frontZ));
-  }
-  const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), INK_SOFT_MAT);
-  group.add(lines);
-  return lines;
+  return group;
 }
 
 export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {

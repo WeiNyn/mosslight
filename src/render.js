@@ -152,8 +152,15 @@ export function initWorld(canvas, fxLayer, {
   const comboMat = toonMat('#dec490');
   comboMat.userData.shared = true;
   const previewMat = new THREE.MeshBasicMaterial({ color: 0xe8a844, transparent: true, opacity: 0.8 });
-  const groundMarkMat = new THREE.LineBasicMaterial({ color: 0x5f7d52, transparent: true, opacity: 0.32 });
+  const groundMarkMat = new THREE.MeshBasicMaterial({
+    color: 0x5f7d52,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+  });
   groundMarkMat.userData = { shared: true };
+  const groundMarkGeom = new THREE.BoxGeometry(0.1, 0.006, 0.014);
+  groundMarkGeom.userData = { shared: true };
   const blockBaseY = -0.35;
 
   // Dynamic island state populated by rebuildIsland()
@@ -531,15 +538,12 @@ export function initWorld(canvas, fxLayer, {
         puddle.visible = false;
         tileMesh.add(puddle);
 
-        const groundMarks = new THREE.LineSegments(
-          new THREE.BufferGeometry().setFromPoints([
-            new THREE.Vector3(-0.31, 0.056, -0.24), new THREE.Vector3(-0.2, 0.056, -0.26),
-            new THREE.Vector3(0.18, 0.056, 0.27), new THREE.Vector3(0.3, 0.056, 0.23),
-            new THREE.Vector3(0.04, 0.056, -0.32), new THREE.Vector3(0.13, 0.056, -0.29),
-          ]),
-          groundMarkMat,
-        );
-        tileMesh.add(groundMarks);
+        for (const [mx, mz, rot] of [[-0.25, -0.24, 0.2], [0.24, 0.26, -0.35], [0.08, -0.3, 1.1]]) {
+          const mark = new THREE.Mesh(groundMarkGeom, groundMarkMat);
+          mark.position.set(mx, 0.056, mz);
+          mark.rotation.y = rot;
+          tileMesh.add(mark);
+        }
 
         tileStates.push({
           x, y, h,
