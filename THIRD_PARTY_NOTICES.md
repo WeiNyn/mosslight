@@ -1,6 +1,6 @@
 # Third-party notices
 
-Chill Farm vendors one runtime dependency.
+Mosslight vendors one runtime dependency.
 
 ## Three.js
 
@@ -37,4 +37,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-No project-wide license has been selected yet. This notice does not grant rights to Chill Farm source code beyond those provided by its future project license.
+No project-wide license has been selected yet. This notice does not grant rights to Mosslight source code beyond those provided by its future project license.

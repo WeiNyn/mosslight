@@ -9,7 +9,7 @@ export const FLOOR_STACK_COST = 24;
 export const REPAIR_COST = 15;
 export const SEED_PACK_QTY = 5;
 export const FEED_PACK_QTY = 5;
-export const STACKABLE_TOWN_TYPES = ['block', 'cottage'];
+export const STACKABLE_TOWN_TYPES = ['block', 'cottage', 'cafe', 'shop', 'chapel', 'church', 'tower', 'townhall'];
 export const ROAD_TYPES = ['path', 'road_cobble', 'road_dirt', 'road_boardwalk', 'road_brick'];
 
 export const CROPS = {
@@ -116,12 +116,12 @@ export const TOWN_BUILDINGS = {
     desc: 'Swings, slide & carousel (+4◎/morning). Draws kids & sparks joyful village parties.',
   },
   cafe: {
-    name: 'Tea Café', cost: 55, income: 5, swatch: '#c98f6d',
-    desc: 'Terrace café with awning (+5◎/morning). Draws strolling villagers.',
+    name: 'Tea Café', cost: 55, income: 5, stackable: true, maxFloors: 3, swatch: '#c98f6d',
+    desc: 'Terrace café with awning (+5◎/morning/floor). Click again to stack up to 3 floors.',
   },
   shop: {
-    name: 'Village Shop', cost: 65, income: 5, coinBonus: 0.08, swatch: '#8aa478',
-    desc: 'Bay-window general store (+8% harvests & +5◎/morning).',
+    name: 'Village Shop', cost: 65, income: 5, coinBonus: 0.08, stackable: true, maxFloors: 3, swatch: '#8aa478',
+    desc: 'Bay-window general store (+8% harvests & +5◎/morning/floor). Stacks up to 3 floors.',
   },
   seedstore: {
     name: 'Seed Silo', cost: 75, income: 3, swatch: '#c7a465',
@@ -144,20 +144,20 @@ export const TOWN_BUILDINGS = {
     desc: 'Coastal quay (+8◎/morning). Launches fishing boats & sailboats around your island.',
   },
   chapel: {
-    name: 'Hill Chapel', cost: 95, income: 7, swatch: '#d5ccbc',
-    desc: 'Stone chapel (+7◎/morning, +2◎ per nearby house). Becomes Mountain Sanctuary at h≥6.',
+    name: 'Hill Chapel', cost: 95, income: 7, stackable: true, maxFloors: 3, swatch: '#d5ccbc',
+    desc: 'Stone chapel (+7◎/morning, +2◎ per nearby house). Becomes Mountain Sanctuary at h≥6. Stack up to 3 floors.',
   },
   church: {
-    name: 'Town Church', cost: 115, income: 9, swatch: '#e6dfd1',
-    desc: 'Stone sanctuary (+9◎/morning, +2◎ per nearby house). Hosts Island Weddings; becomes Cathedral at Lv 3.',
+    name: 'Town Church', cost: 115, income: 9, stackable: true, maxFloors: 4, swatch: '#e6dfd1',
+    desc: 'Stone sanctuary (+9◎/morning, +2◎ per nearby house). Hosts weddings; stacks to 4 floors and becomes a Cathedral at Lv 3.',
   },
   tower: {
-    name: 'Clocktower', cost: 110, income: 6, growthBonus: 0.10, swatch: '#a79b8a',
-    desc: 'Landmark (+10% crop growth & +6◎/morning). Becomes Summit Lighthouse at h≥6.',
+    name: 'Clocktower', cost: 110, income: 6, growthBonus: 0.10, stackable: true, maxFloors: 5, swatch: '#a79b8a',
+    desc: 'Landmark (+10% crop growth & +6◎/morning). Becomes Summit Lighthouse at h≥6. Stack up to 5 floors.',
   },
   townhall: {
-    name: 'Town Hall', cost: 130, income: 10, swatch: '#c77c64',
-    desc: 'Civic hall (+10◎/morning, boosts all town income +15%). Brings extra townsfolk.',
+    name: 'Town Hall', cost: 130, income: 10, stackable: true, maxFloors: 4, swatch: '#c77c64',
+    desc: 'Civic hall (+10◎/morning, boosts all town income +15%). Stack up to 4 floors.',
   },
   port: {
     name: 'Trade Port', cost: 145, income: 12, coinBonus: 0.10, swatch: '#587c94',
@@ -319,6 +319,14 @@ export const EVENTS = {
   party: { name: 'Village Party', desc: 'Music, lanterns & dancing! +20% harvest coins.', kind: 'celebration' },
   storm: { name: 'Island Storm', desc: 'Heavy squalls & lightning! Watch for roof damage.', kind: 'hazard' },
   fire: { name: 'Fire Outbreak!', desc: 'Click the flames to douse them before damage spreads!', kind: 'hazard' },
+  harvest_rush: {
+    name: 'Harvest Rush', desc: 'Harvest 6 crops before the bell.', kind: 'challenge',
+    goal: 6, duration: 75000, reward: 45, penalty: 10,
+  },
+  market_order: {
+    name: 'Market Order', desc: 'Fill a local buyer’s crop order before the bell.', kind: 'challenge',
+    goal: 3, duration: 120000, reward: 60, penalty: 12,
+  },
 };
 
 export const PRESETS = {
@@ -550,9 +558,329 @@ export const PRESETS = {
       [6, 9, 'pumpkin', 1], [7, 9, 'sun', 0.9], [6, 10, 'berry', 1], [7, 10, 'sun', 1],
     ],
   },
+  clover: {
+    name: 'Little Clover Meadow',
+    desc: 'Gentle starter farm with clover paths, bee hives, and a friendly barn.',
+    gridSize: 10,
+    day: 1,
+    timeMode: 'day',
+    weatherOverride: 0,
+    upgrades: { well: true },
+    buildings: {
+      0: { type: 'barn', level: 1 },
+      1: { type: 'apiary', level: 2 },
+      15: { type: 'coop', level: 1 },
+    },
+    decors: [
+      [1, 1, 'path'], [2, 1, 'path'], [3, 1, 'path'], [4, 1, 'path'],
+      [5, 1, 'flowerbed'], [6, 1, 'flowerbed'], [7, 1, 'bench'],
+      [1, 7, 'fence_wood'], [2, 7, 'fence_wood'], [3, 7, 'fence_wood'],
+      [8, 2, 'tree'], [8, 3, 'tree'], [0, 5, 'tree'],
+      [7, 6, 'brook'], [7, 7, 'brook'], [8, 7, 'brook'],
+    ],
+    crops: [
+      [1, 3, 'carrot', 0.9], [2, 3, 'carrot', 0.8], [3, 3, 'carrot', 0.7],
+      [5, 3, 'wheat', 0.8], [6, 3, 'wheat', 0.7], [1, 5, 'berry', 0.6],
+      [2, 5, 'berry', 0.5], [5, 5, 'sun', 0.6],
+    ],
+  },
+  winter: {
+    name: 'Lantern Winter Village',
+    desc: '12×12 snowy lane of stacked homes, warm cafés, and a hill chapel.',
+    gridSize: 12,
+    day: 10,
+    timeMode: 'sunset',
+    weatherOverride: 1,
+    upgrades: { well: true, sprinkler: true, scarecrow: true },
+    buildings: {
+      0: { type: 'mill', level: 2 },
+      1: { type: 'bakery', level: 2 },
+      14: { type: 'barn', level: 2 },
+      15: { type: 'belltower', level: 2 },
+    },
+    heights: [
+      [0, 0, 4], [1, 0, 4], [2, 0, 3], [3, 0, 2],
+      [0, 1, 4], [1, 1, 3], [2, 1, 3], [3, 1, 2],
+      [9, 0, 0], [10, 0, 0], [11, 0, 0], [10, 1, 0], [11, 1, 0],
+    ],
+    townBuildings: [
+      [4, 4, 'cottage', 2, 3], [5, 4, 'cottage', 1, 2], [6, 4, 'block', 2, 3],
+      [4, 6, 'cafe', 2], [5, 6, 'stall', 2], [6, 6, 'shop', 2],
+      [7, 5, 'firehouse', 1], [8, 5, 'fountain', 2], [5, 8, 'chapel', 2],
+    ],
+    decors: [
+      [4, 5, 'road_brick'], [5, 5, 'road_brick'], [6, 5, 'road_brick'],
+      [3, 5, 'road_brick'], [7, 6, 'road_brick'], [5, 7, 'road_brick'],
+      [3, 4, 'lantern'], [7, 4, 'lantern'], [4, 8, 'lantern'], [8, 6, 'lantern'],
+      [0, 3, 'pine'], [0, 4, 'pine'], [1, 5, 'pine'], [11, 7, 'pine'],
+      [9, 3, 'boulder'], [10, 3, 'boulder'],
+      [2, 8, 'brook'], [2, 9, 'brook'], [3, 9, 'brook'], [3, 10, 'brook'],
+    ],
+    crops: [
+      [8, 8, 'wheat', 1], [9, 8, 'wheat', 0.9], [8, 9, 'pumpkin', 1],
+      [9, 9, 'pumpkin', 0.8], [10, 8, 'carrot', 0.9],
+    ],
+  },
+  lakeside: {
+    name: 'Lakeside Promenade',
+    desc: '12×12 waterfront loop with a footbridge, market stalls, and villa rows.',
+    gridSize: 12,
+    day: 6,
+    timeMode: 'day',
+    weatherOverride: 0,
+    upgrades: { well: true, barrel: true },
+    buildings: {
+      0: { type: 'barn', level: 2 },
+      1: { type: 'dairy', level: 2 },
+      15: { type: 'boathouse', level: 2 },
+    },
+    townBuildings: [
+      [4, 3, 'cottage', 2, 2], [5, 3, 'block', 2, 3], [6, 3, 'cottage', 1, 2],
+      [4, 5, 'stall', 2], [5, 5, 'fountain', 2], [6, 5, 'cafe', 2],
+      [4, 7, 'block', 2, 3], [5, 7, 'shop', 2], [6, 7, 'stall', 1],
+      [8, 5, 'playground', 1], [9, 3, 'harbor', 2],
+    ],
+    decors: [
+      [2, 2, 'brook'], [3, 2, 'brook'], [4, 2, 'brook'], [5, 2, 'brook'],
+      [6, 2, 'brook'], [7, 2, 'brook'], [7, 3, 'brook'], [7, 4, 'brook'],
+      [7, 5, 'bridge'], [7, 6, 'brook'], [7, 7, 'brook'], [6, 8, 'brook'],
+      [5, 8, 'brook'], [4, 8, 'brook'], [3, 8, 'brook'], [3, 7, 'brook'],
+      [3, 6, 'brook'], [3, 5, 'brook'], [3, 4, 'road_cobble'],
+      [4, 4, 'road_cobble'], [5, 4, 'road_cobble'], [6, 4, 'road_cobble'],
+      [4, 6, 'road_cobble'], [5, 6, 'road_cobble'], [6, 6, 'road_cobble'],
+      [2, 5, 'bench'], [2, 6, 'lantern'], [8, 5, 'lantern'], [8, 6, 'bench'],
+      [9, 4, 'road_boardwalk'], [10, 4, 'road_boardwalk'], [10, 3, 'road_boardwalk'],
+      [0, 8, 'tree'], [1, 8, 'tree'], [10, 8, 'palm'], [11, 7, 'palm'],
+    ],
+    crops: [
+      [8, 8, 'carrot', 1], [9, 8, 'carrot', 0.8], [8, 9, 'wheat', 0.9],
+      [9, 9, 'sun', 0.8], [10, 9, 'berry', 0.7],
+    ],
+  },
 };
 
-export const PRESET_ORDER = ['homestead', 'autumn', 'windmills', 'blossom', 'town', 'island'];
+export const PRESET_ORDER = ['homestead', 'clover', 'autumn', 'windmills', 'blossom', 'town', 'island', 'winter', 'lakeside'];
+
+export const BLUEPRINT_STEP_MS = 1100;
+
+function bpLine(x0, y0, x1, y1, key, phase) {
+  const steps = [];
+  const sx = Math.sign(x1 - x0);
+  const sy = Math.sign(y1 - y0);
+  let x = x0;
+  let y = y0;
+  for (;;) {
+    steps.push({ kind: 'decor', dx: x, dy: y, key, phase });
+    if (x === x1 && y === y1) break;
+    x += sx;
+    y += sy;
+  }
+  return steps;
+}
+
+function bpPatch(x0, y0, w, h, key, phase) {
+  const steps = [];
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      steps.push({ kind: 'crop', dx: x0 + dx, dy: y0 + dy, key, phase });
+    }
+  }
+  return steps;
+}
+
+export const BLUEPRINTS = {
+  cottage_lane: {
+    name: 'Cottage Lane',
+    desc: 'Terraced row with cobbles, gardens, crops, stacked homes, and an upgraded barn.',
+    steps: [
+      { kind: 'height', dx: -3, dy: -1, h: 2, phase: 'Groundwork' },
+      { kind: 'height', dx: -1, dy: -1, h: 2, phase: 'Groundwork' },
+      { kind: 'height', dx: 1, dy: -1, h: 2, phase: 'Groundwork' },
+      ...bpLine(-4, 0, 3, 0, 'road_cobble', 'Lane'),
+      ...bpLine(-3, 1, 1, 1, 'path', 'Lane'),
+      { kind: 'town', dx: -3, dy: -1, key: 'cottage', level: 2, floors: 2, phase: 'Homes' },
+      { kind: 'town', dx: -1, dy: -1, key: 'block', level: 2, floors: 3, phase: 'Homes' },
+      { kind: 'town', dx: 1, dy: -1, key: 'cottage', level: 2, floors: 2, phase: 'Homes' },
+      { kind: 'town', dx: 3, dy: -1, key: 'block', level: 1, floors: 4, phase: 'Homes' },
+      { kind: 'slot', slot: 0, key: 'barn', level: 2, phase: 'Farmyard' },
+      { kind: 'decor', dx: -4, dy: 1, key: 'lantern', phase: 'Gardens' },
+      { kind: 'decor', dx: 3, dy: 1, key: 'lantern', phase: 'Gardens' },
+      { kind: 'decor', dx: -2, dy: 2, key: 'flowerbed', phase: 'Gardens' },
+      { kind: 'decor', dx: 0, dy: 2, key: 'flowerbed', phase: 'Gardens' },
+      { kind: 'decor', dx: 2, dy: 2, key: 'bench', phase: 'Gardens' },
+      ...bpLine(-4, -2, 0, -2, 'fence_wood', 'Gardens'),
+      { kind: 'decor', dx: 4, dy: 1, key: 'tree', phase: 'Gardens' },
+      ...bpPatch(-2, 3, 2, 2, 'wheat', 'Harvest'),
+      ...bpPatch(1, 3, 2, 1, 'carrot', 'Harvest'),
+      { kind: 'upgrade', dx: -1, dy: -1, level: 3, phase: 'Upgrades' },
+      { kind: 'stack', dx: 3, dy: -1, floors: 5, phase: 'Upgrades' },
+    ],
+  },
+  market_row: {
+    name: 'Market Row',
+    desc: 'Brick bazaar with stalls, café, inn, plaza, lamps, and market crops.',
+    steps: [
+      ...bpLine(-4, 0, 4, 0, 'road_brick', 'Avenue'),
+      ...bpLine(0, -2, 0, 2, 'path', 'Avenue'),
+      { kind: 'town', dx: -3, dy: -1, key: 'stall', level: 2, phase: 'Market' },
+      { kind: 'town', dx: -1, dy: -1, key: 'stall', level: 2, phase: 'Market' },
+      { kind: 'town', dx: 1, dy: -1, key: 'stall', level: 2, phase: 'Market' },
+      { kind: 'town', dx: 3, dy: -1, key: 'stall', level: 2, phase: 'Market' },
+      { kind: 'town', dx: 2, dy: -1, key: 'cafe', level: 2, floors: 2, phase: 'Market' },
+      { kind: 'town', dx: 0, dy: -1, key: 'shop', level: 2, floors: 2, phase: 'Market' },
+      { kind: 'town', dx: 4, dy: -1, key: 'inn', level: 2, phase: 'Market' },
+      { kind: 'town', dx: 0, dy: 1, key: 'fountain', level: 2, phase: 'Market' },
+      { kind: 'town', dx: -4, dy: -1, key: 'townhall', level: 2, floors: 2, phase: 'Market' },
+      { kind: 'decor', dx: -2, dy: 1, key: 'lantern', phase: 'Details' },
+      { kind: 'decor', dx: 2, dy: 1, key: 'lantern', phase: 'Details' },
+      { kind: 'decor', dx: -1, dy: 2, key: 'flowerbed', phase: 'Details' },
+      { kind: 'decor', dx: 1, dy: 2, key: 'flowerbed', phase: 'Details' },
+      { kind: 'decor', dx: 3, dy: 2, key: 'bench', phase: 'Details' },
+      { kind: 'decor', dx: -3, dy: 2, key: 'statue', phase: 'Details' },
+      { kind: 'slot', slot: 2, key: 'bakery', level: 2, phase: 'Supply' },
+      { kind: 'slot', slot: 1, key: 'mill', level: 2, phase: 'Supply' },
+      ...bpPatch(-3, 3, 3, 1, 'sun', 'Harvest'),
+      ...bpPatch(1, 3, 3, 1, 'carrot', 'Harvest'),
+      { kind: 'stack', dx: -4, dy: -1, floors: 3, phase: 'Upgrades' },
+      { kind: 'upgrade', dx: 0, dy: -1, level: 3, phase: 'Upgrades' },
+      { kind: 'stack', dx: 2, dy: -1, floors: 3, phase: 'Upgrades' },
+    ],
+  },
+  harbor_corner: {
+    name: 'Harbor Corner',
+    desc: 'Lowland quay with boardwalk, port, palms, brook, ring buildings, and crops.',
+    steps: [
+      { kind: 'height', dx: 2, dy: -2, h: 0, phase: 'Groundwork' },
+      { kind: 'height', dx: 3, dy: -2, h: 0, phase: 'Groundwork' },
+      { kind: 'height', dx: 4, dy: -2, h: 0, phase: 'Groundwork' },
+      { kind: 'height', dx: 4, dy: 0, h: 0, phase: 'Groundwork' },
+      ...bpLine(1, -1, 4, -1, 'road_boardwalk', 'Quay'),
+      ...bpLine(0, 0, 1, 0, 'road_dirt', 'Quay'),
+      { kind: 'town', dx: 4, dy: -2, key: 'harbor', level: 2, phase: 'Quay' },
+      { kind: 'town', dx: 3, dy: -2, key: 'port', level: 2, phase: 'Quay' },
+      { kind: 'town', dx: 1, dy: -2, key: 'cottage', level: 2, floors: 2, phase: 'Quay' },
+      { kind: 'town', dx: 2, dy: -2, key: 'inn', level: 1, phase: 'Quay' },
+      { kind: 'slot', slot: 4, key: 'boathouse', level: 2, phase: 'Fleet' },
+      { kind: 'slot', slot: 14, key: 'dairy', level: 2, phase: 'Fleet' },
+      { kind: 'decor', dx: 4, dy: 1, key: 'palm', phase: 'Shore' },
+      { kind: 'decor', dx: 3, dy: 1, key: 'palm', phase: 'Shore' },
+      { kind: 'decor', dx: 2, dy: 0, key: 'boulder', phase: 'Shore' },
+      { kind: 'decor', dx: 2, dy: -2, key: 'lantern', phase: 'Shore' },
+      { kind: 'decor', dx: 0, dy: -1, key: 'bench', phase: 'Shore' },
+      { kind: 'decor', dx: 4, dy: 2, key: 'brook', phase: 'Shore' },
+      { kind: 'decor', dx: 3, dy: 2, key: 'brook', phase: 'Shore' },
+      { kind: 'decor', dx: 3, dy: 3, key: 'brook', phase: 'Shore' },
+      ...bpPatch(1, 2, 2, 1, 'carrot', 'Harvest'),
+      { kind: 'crop', dx: 2, dy: 3, key: 'wheat', phase: 'Harvest' },
+      { kind: 'upgrade', dx: 4, dy: -2, level: 3, phase: 'Upgrades' },
+      { kind: 'stack', dx: 1, dy: -2, floors: 3, phase: 'Upgrades' },
+    ],
+  },
+  work_yard: {
+    name: 'Farm Workyard',
+    desc: 'Eight upgraded ring buildings, automation pair, dirt lanes, fences, and fields.',
+    steps: [
+      { kind: 'slot', slot: 0, key: 'barn', level: 2, phase: 'Ring' },
+      { kind: 'slot', slot: 1, key: 'mill', level: 2, phase: 'Ring' },
+      { kind: 'slot', slot: 2, key: 'bakery', level: 2, phase: 'Ring' },
+      { kind: 'slot', slot: 3, key: 'belltower', level: 1, phase: 'Ring' },
+      { kind: 'slot', slot: 4, key: 'boathouse', level: 1, phase: 'Ring' },
+      { kind: 'slot', slot: 13, key: 'apiary', level: 2, phase: 'Ring' },
+      { kind: 'slot', slot: 14, key: 'dairy', level: 2, phase: 'Ring' },
+      { kind: 'slot', slot: 15, key: 'coop', level: 2, phase: 'Ring' },
+      { kind: 'town', dx: -2, dy: -2, key: 'seedstore', level: 2, phase: 'Automation' },
+      { kind: 'town', dx: 0, dy: -2, key: 'feeder', level: 2, phase: 'Automation' },
+      { kind: 'town', dx: 2, dy: -2, key: 'firehouse', level: 1, phase: 'Automation' },
+      ...bpLine(-4, 1, 4, 1, 'road_dirt', 'Yard'),
+      ...bpLine(-2, 0, 2, 0, 'road_brick', 'Yard'),
+      ...bpLine(-4, -1, -2, -1, 'fence_wood', 'Yard'),
+      ...bpLine(2, -1, 4, -1, 'fence_wood', 'Yard'),
+      { kind: 'decor', dx: -3, dy: 2, key: 'haystack', phase: 'Yard' },
+      { kind: 'decor', dx: 3, dy: 2, key: 'haystack', phase: 'Yard' },
+      { kind: 'decor', dx: -1, dy: 2, key: 'well_decor', phase: 'Yard' },
+      { kind: 'decor', dx: 1, dy: 2, key: 'lantern', phase: 'Yard' },
+      ...bpPatch(-2, 3, 2, 2, 'wheat', 'Harvest'),
+      ...bpPatch(1, 3, 2, 2, 'carrot', 'Harvest'),
+      { kind: 'upgrade', dx: -2, dy: -2, level: 3, phase: 'Upgrades' },
+      { kind: 'upgrade', dx: 0, dy: -2, level: 3, phase: 'Upgrades' },
+      { kind: 'slot', slot: 0, key: 'barn', level: 3, phase: 'Upgrades' },
+    ],
+  },
+  orchard_nook: {
+    name: 'Orchard Nook',
+    desc: 'Terraced orchard with bees, cider press, brook, garden plots, and stacked café.',
+    steps: [
+      { kind: 'height', dx: -4, dy: -3, h: 2, phase: 'Groundwork' },
+      { kind: 'height', dx: -3, dy: -3, h: 2, phase: 'Groundwork' },
+      { kind: 'height', dx: -4, dy: -2, h: 2, phase: 'Groundwork' },
+      { kind: 'decor', dx: -4, dy: -3, key: 'tree', phase: 'Orchard' },
+      { kind: 'decor', dx: -3, dy: -3, key: 'tree', phase: 'Orchard' },
+      { kind: 'decor', dx: -4, dy: -2, key: 'tree', phase: 'Orchard' },
+      { kind: 'decor', dx: -3, dy: -1, key: 'tree', phase: 'Orchard' },
+      { kind: 'decor', dx: -2, dy: -4, key: 'tree', phase: 'Orchard' },
+      { kind: 'decor', dx: 4, dy: -3, key: 'tree', phase: 'Orchard' },
+      { kind: 'slot', slot: 1, key: 'apiary', level: 2, phase: 'Orchard' },
+      { kind: 'slot', slot: 2, key: 'orchard', level: 2, phase: 'Orchard' },
+      { kind: 'slot', slot: 15, key: 'coop', level: 2, phase: 'Orchard' },
+      { kind: 'town', dx: -1, dy: -1, key: 'cafe', level: 2, floors: 2, phase: 'Garden' },
+      { kind: 'town', dx: 1, dy: -2, key: 'cottage', level: 2, floors: 2, phase: 'Garden' },
+      { kind: 'decor', dx: -2, dy: -2, key: 'flowerbed', phase: 'Garden' },
+      { kind: 'decor', dx: -1, dy: -2, key: 'flowerbed', phase: 'Garden' },
+      { kind: 'decor', dx: 0, dy: -2, key: 'flowerbed', phase: 'Garden' },
+      { kind: 'decor', dx: -2, dy: -3, key: 'fence_wood', phase: 'Garden' },
+      { kind: 'decor', dx: -1, dy: -3, key: 'fence_wood', phase: 'Garden' },
+      { kind: 'decor', dx: -1, dy: 0, key: 'bench', phase: 'Garden' },
+      { kind: 'decor', dx: 0, dy: 0, key: 'lantern', phase: 'Garden' },
+      { kind: 'decor', dx: 3, dy: 2, key: 'brook', phase: 'Brook' },
+      { kind: 'decor', dx: 3, dy: 3, key: 'brook', phase: 'Brook' },
+      { kind: 'decor', dx: 4, dy: 3, key: 'brook', phase: 'Brook' },
+      { kind: 'decor', dx: 2, dy: 2, key: 'bridge', phase: 'Brook' },
+      ...bpPatch(-1, 2, 2, 2, 'berry', 'Harvest'),
+      ...bpPatch(1, 2, 2, 1, 'sun', 'Harvest'),
+      { kind: 'upgrade', dx: -1, dy: -1, level: 3, phase: 'Upgrades' },
+      { kind: 'stack', dx: 1, dy: -2, floors: 3, phase: 'Upgrades' },
+    ],
+  },
+  civic_square: {
+    name: 'Civic Square',
+    desc: 'Full town centre: hall, tower, church, stacked blocks, gardens, crops, and upgrades.',
+    steps: [
+      { kind: 'height', dx: 0, dy: -2, h: 3, phase: 'Groundwork' },
+      { kind: 'height', dx: 2, dy: -2, h: 2, phase: 'Groundwork' },
+      ...bpLine(-4, 0, 4, 0, 'road_cobble', 'Square'),
+      ...bpLine(0, -3, 0, 3, 'road_brick', 'Square'),
+      ...bpLine(-3, 1, 3, 1, 'road_cobble', 'Square'),
+      { kind: 'town', dx: -2, dy: -1, key: 'townhall', level: 2, floors: 2, phase: 'Civic' },
+      { kind: 'town', dx: 0, dy: -2, key: 'tower', level: 3, floors: 3, phase: 'Civic' },
+      { kind: 'town', dx: 2, dy: -2, key: 'church', level: 2, floors: 2, phase: 'Civic' },
+      { kind: 'town', dx: 2, dy: -1, key: 'firehouse', level: 2, phase: 'Civic' },
+      { kind: 'town', dx: -3, dy: -1, key: 'block', level: 2, floors: 4, phase: 'Civic' },
+      { kind: 'town', dx: 3, dy: -1, key: 'cottage', level: 2, floors: 3, phase: 'Civic' },
+      { kind: 'town', dx: 0, dy: 0, key: 'fountain', level: 2, phase: 'Civic' },
+      { kind: 'town', dx: -2, dy: 1, key: 'stall', level: 2, phase: 'Civic' },
+      { kind: 'town', dx: 2, dy: 1, key: 'cafe', level: 2, floors: 2, phase: 'Civic' },
+      { kind: 'decor', dx: -1, dy: 1, key: 'statue', phase: 'Gardens' },
+      { kind: 'decor', dx: 1, dy: 1, key: 'statue', phase: 'Gardens' },
+      { kind: 'decor', dx: -3, dy: 2, key: 'lantern', phase: 'Gardens' },
+      { kind: 'decor', dx: 3, dy: 2, key: 'lantern', phase: 'Gardens' },
+      { kind: 'decor', dx: -1, dy: 2, key: 'flowerbed', phase: 'Gardens' },
+      { kind: 'decor', dx: 1, dy: 2, key: 'flowerbed', phase: 'Gardens' },
+      { kind: 'decor', dx: 0, dy: 3, key: 'bench', phase: 'Gardens' },
+      { kind: 'slot', slot: 2, key: 'belltower', level: 2, phase: 'Supply' },
+      { kind: 'slot', slot: 3, key: 'bakery', level: 2, phase: 'Supply' },
+      ...bpPatch(-2, 3, 2, 1, 'wheat', 'Harvest'),
+      ...bpPatch(1, 3, 2, 1, 'carrot', 'Harvest'),
+      { kind: 'stack', dx: -2, dy: -1, floors: 4, phase: 'Upgrades' },
+      { kind: 'stack', dx: 0, dy: -2, floors: 5, phase: 'Upgrades' },
+      { kind: 'stack', dx: 2, dy: -2, floors: 4, phase: 'Upgrades' },
+      { kind: 'upgrade', dx: -2, dy: -1, level: 3, phase: 'Upgrades' },
+      { kind: 'stack', dx: -3, dy: -1, floors: 5, phase: 'Upgrades' },
+      { kind: 'stack', dx: 2, dy: 1, floors: 3, phase: 'Upgrades' },
+    ],
+  },
+};
+
+export const BLUEPRINT_ORDER = ['cottage_lane', 'market_row', 'harbor_corner', 'work_yard', 'orchard_nook', 'civic_square'];
 
 export const DAY_MS = 240000;
 export const SEASON_DAYS = 3;

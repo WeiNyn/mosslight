@@ -2,7 +2,7 @@
 
 ## Overview
 
-Chill Farm is a static, framework-free browser application. `index.html` loads `src/main.js` as an ES module. The game owns one mutable state object, advances it on each animation frame, and renders it through Three.js.
+Mosslight is a static, framework-free browser application. `index.html` loads `src/main.js` as an ES module. The game owns one mutable state object, advances it on each animation frame, and renders it through Three.js.
 
 ```text
 index.html
@@ -26,12 +26,12 @@ index.html
 | `index.html` | HUD, tool dock, dialogs, Studio, Almanac, Photo Mode, and module entry point |
 | `style.css` | Paper-like visual system, responsive HUD, panels, controls, and overlays |
 | `src/main.js` | DOM bindings, tool selection, camera input, tile actions, undo/redo, UI refresh, and main loop |
-| `src/content.js` | Crops, buildings, upgrades, decorations, animals, events, presets, balance constants, and grid helpers |
-| `src/game.js` | State creation, simulation rules, economy, placement, discoveries, events, saves, and share encoding |
+| `src/content.js` | Crops, buildings, upgrades, decorations, animals, events, presets, blueprint scripts, balance constants, and grid helpers |
+| `src/game.js` | State creation, simulation rules, economy, placement, blueprint scripts, discoveries, events, saves, and share encoding |
 | `src/render.js` | Three.js scene lifecycle, island construction, camera, lighting, hit-testing, animation, and visual state synchronization |
 | `src/meshes.js` | Reusable farm, crop, decor, ring-building, prop, villager, and animal mesh builders |
 | `src/town_meshes.js` | Town buildings, hazards, wedding arch, bridges, waterfalls, stairs, and maritime meshes |
-| `src/animals.js` | Animal and villager registries, movement, reactions, encounters, and living-world animation |
+| `src/animals.js` | Animal and villager registries, A* navigation, movement, reactions, encounters, and living-world animation |
 | `src/audio.js` | Web Audio setup, generative seasonal music, ambience, and interaction effects |
 | `src/sketch.js` | Seeded random and colour-mixing helpers |
 | `Makefile` | Local Python static-server command |
@@ -50,6 +50,7 @@ Key groups:
 - **Progress:** discoveries, claimed letters, postcard count
 - **Animals:** feeding timestamps and greeted-species records
 - **Events:** dynamic event, hazard setting, event and automation timers
+- **Blueprints:** active build script with step index, timer, pause state, and event log
 
 ### Tile layout
 
@@ -111,6 +112,7 @@ Camera controls are independent of tile tools:
 - Middle/right drag pans.
 - Wheel zooms.
 - Two-finger pinch zooms and pans.
+- Touch long-press then drag pans without zooming.
 - Brush mode turns supported tools into drag painting.
 
 Undo and redo serialize selected state into in-memory JSON snapshots. The stack holds up to 30 entries. Snapshots are not full exports; some transient animal, event, and interface state is excluded.
@@ -165,7 +167,7 @@ Audio automatically quiets when the document is hidden.
 
 ## Current constraints
 
-- No automated tests, lint command, type checking, or CI.
+- No lint command, type checking, or CI.
 - No package manifest or build step.
 - `main.js`, `game.js`, and `render.js` are large and hold broad responsibilities.
 - State mutation is spread across game rules, UI actions, and world callbacks.

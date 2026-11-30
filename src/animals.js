@@ -35,6 +35,213 @@ export function initLivingWorld({
     slotVisuals,
   };
 
+  const BLOCK_DECOR = new Set([
+    'tree', 'pine', 'palm', 'hedge', 'boulder', 'campfire', 'well_decor',
+    'statue', 'gazebo', 'fence_wood', 'haystack', 'signpost',
+  ]);
+
+  function blockedAt(state, x, z) {
+    const N = gridOf(state);
+    const half = (N - 1) * 0.5;
+    const gx = Math.round(x + half);
+    const gy = Math.round(z + half);
+    if (gx >= 0 && gx < N && gy >= 0 && gy < N) {
+      const tile = state.tiles[gy * N + gx];
+      if (tile?.building && tile.building.type !== 'playground') return true;
+      if (tile && BLOCK_DECOR.has(tile.decor)) return true;
+    }
+    for (const sv of bounds.slotVisuals) {
+      if (state.buildings?.[sv.id] && Math.hypot(x - sv.pos.x, z - sv.pos.z) < 0.52) return true;
+    }
+    return false;
+  }
+
+  const NAV_LIMIT = 2;
+  const NAV_CLIMB = 0.42;
+  const NAV_DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  let navSig = '';
+  let lastNavSigAt = -Infinity;
+  const navStats = { pathFinds: 0, pathMs: 0, blockedSteps: 0, replans: 0 };
+
+  function resetNavStats() {
+    navStats.pathFinds = 0;
+    navStats.pathMs = 0;
+    navStats.blockedSteps = 0;
+    navStats.replans = 0;
+  }
+
+  function navStatsNow() {
+    return {
+      ...navStats,
+      avgPathMs: navStats.pathFinds ? navStats.pathMs / navStats.pathFinds : 0,
+    };
+  }
+
+  function cellWorld(cx, cy, n) {
+    const half = (n - 1) * 0.5;
+    return { x: cx - half, z: cy - half };
+  }
+
+  function walkableCell(state, cx, cy) {
+    const n = gridOf(state);
+    if (cx < -NAV_LIMIT || cy < -NAV_LIMIT || cx > n + NAV_LIMIT - 1 || cy > n + NAV_LIMIT - 1) return false;
+    const p = cellWorld(cx, cy, n);
+    return !blockedAt(state, p.x, p.z);
+  }
+
+  function nearestWalkable(state, gx, gy) {
+    const n = gridOf(state);
+    const clamp = (v) => Math.max(-NAV_LIMIT, Math.min(n + NAV_LIMIT - 1, v));
+    const sx = clamp(Math.round(gx));
+    const sy = clamp(Math.round(gy));
+    for (let r = 0; r <= 5; r++) {
+      let best = null;
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dy = -r; dy <= r; dy++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = clamp(sx + dx);
+          const y = clamp(sy + dy);
+          if (!walkableCell(state, x, y)) continue;
+          const d = dx * dx + dy * dy;
+          if (!best || d < best.d) best = { x, y, d };
+        }
+      }
+      if (best) return { x: best.x, y: best.y };
+    }
+    return null;
+  }
+
+  function canTraverse(state, from, to, n) {
+    if (!walkableCell(state, to.x, to.y)) return false;
+    const a = cellWorld(from.x, from.y, n);
+    const b = cellWorld(to.x, to.y, n);
+    if (Math.abs(surfaceY(state, a.x, a.z) - surfaceY(state, b.x, b.z)) > NAV_CLIMB) return false;
+    if (!blockedAt(state, a.x, a.z) && blockedAt(state, (a.x + b.x) * 0.5, (a.z + b.z) * 0.5)) return false;
+    return true;
+  }
+
+  function findGridPath(state, start, goal, n) {
+    const t0 = performance.now();
+    navStats.pathFinds += 1;
+    const keyOf = (x, y) => `${x},${y}`;
+    const heuristic = (x, y) => Math.abs(x - goal.x) + Math.abs(y - goal.y);
+    const startKey = keyOf(start.x, start.y);
+    const goalKey = keyOf(goal.x, goal.y);
+    const open = [{ x: start.x, y: start.y, g: 0, f: heuristic(start.x, start.y), key: startKey }];
+    const best = new Map([[startKey, 0]]);
+    const parent = new Map();
+    const closed = new Set();
+
+    while (open.length) {
+      let bi = 0;
+      for (let i = 1; i < open.length; i++) if (open[i].f < open[bi].f) bi = i;
+      const cur = open.splice(bi, 1)[0];
+      if (closed.has(cur.key)) continue;
+      closed.add(cur.key);
+      if (cur.key === goalKey) {
+        const path = [];
+        let key = cur.key;
+        while (key) {
+          const [x, y] = key.split(',').map(Number);
+          path.push({ x, y });
+          key = parent.get(key);
+        }
+        return path.reverse();
+      }
+      for (const [dx, dy] of NAV_DIRS) {
+        const to = { x: cur.x + dx, y: cur.y + dy };
+        if (!canTraverse(state, cur, to, n)) continue;
+        const key = keyOf(to.x, to.y);
+        if (closed.has(key)) continue;
+        const g = cur.g + 1;
+        if (g >= (best.get(key) ?? Infinity)) continue;
+        best.set(key, g);
+        parent.set(key, cur.key);
+        open.push({ x: to.x, y: to.y, g, f: g + heuristic(to.x, to.y), key });
+      }
+    }
+    navStats.pathMs += performance.now() - t0;
+    return [];
+  }
+
+  function navSignature(state) {
+    const parts = [String(gridOf(state))];
+    for (const t of state.tiles) parts.push(`${t.h}:${t.decor || ''}:${t.building?.type || ''}`);
+    for (const [slot, b] of Object.entries(state.buildings || {})) {
+      if (b) parts.push(`s${slot}:${b.type}`);
+    }
+    return parts.join('|');
+  }
+
+  function ensureNav(actor, state, tx, tz, now) {
+    let nav = actor.nav;
+    if (!nav) nav = actor.nav = { path: [], index: 0, tx: 0, tz: 0, signature: '', retryAt: 0 };
+    const targetMoved = !nav.tx && !nav.tz ? true : Math.hypot(tx - nav.tx, tz - nav.tz) > 0.3;
+    if (!targetMoved && nav.signature === navSig && nav.path.length && now < nav.retryAt) return true;
+    if (!targetMoved && nav.signature === navSig && !nav.path.length && now < nav.retryAt) return false;
+
+    navStats.replans += 1;
+    const n = gridOf(state);
+    const half = (n - 1) * 0.5;
+    const start = nearestWalkable(state, actor.x + half, actor.z + half);
+    const goal = nearestWalkable(state, tx + half, tz + half);
+    nav.tx = tx;
+    nav.tz = tz;
+    nav.signature = navSig;
+    nav.retryAt = now + 3500;
+    nav.path = [];
+    nav.index = 0;
+    if (!start || !goal) {
+      nav.retryAt = now + 700;
+      return false;
+    }
+    const path = findGridPath(state, start, goal, n);
+    if (!path.length) {
+      nav.retryAt = now + 900;
+      return false;
+    }
+    nav.path = path;
+    nav.index = path.length > 1 ? 1 : 0;
+    return true;
+  }
+
+  function walkActor(actor, state, tx, tz, now, dtSec, speed) {
+    if (!ensureNav(actor, state, tx, tz, now)) return 'blocked';
+    const nav = actor.nav;
+    if (nav.index >= nav.path.length) return 'arrived';
+    const cell = nav.path[nav.index];
+    const n = gridOf(state);
+    const wp = cellWorld(cell.x, cell.y, n);
+    const dx = wp.x - actor.x;
+    const dz = wp.z - actor.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.07) {
+      nav.index += 1;
+      return nav.index >= nav.path.length ? 'arrived' : 'moving';
+    }
+    const step = Math.min(dist, speed * dtSec);
+    if (step <= 0) return 'moving';
+    const nx = actor.x + (dx / dist) * step;
+    const nz = actor.z + (dz / dist) * step;
+    const startBlocked = blockedAt(state, actor.x, actor.z);
+    const midClear = startBlocked || !blockedAt(state, (actor.x + nx) * 0.5, (actor.z + nz) * 0.5);
+    const obstructed = startBlocked ? false : (blockedAt(state, nx, nz) || !midClear);
+    const climb = Math.abs(surfaceY(state, nx, nz) - surfaceY(state, actor.x, actor.z));
+    if (obstructed || climb > NAV_CLIMB) {
+      navStats.blockedSteps += 1;
+      nav.retryAt = now;
+      return 'blocked';
+    }
+    actor.x = nx;
+    actor.z = nz;
+    actor.group.rotation.y = Math.atan2(dx, dz);
+    return 'moving';
+  }
+
+  function navArrived(actor) {
+    return Boolean(actor.nav && actor.nav.path.length && actor.nav.index >= actor.nav.path.length);
+  }
+
   const pickables = [];
   const villagerPickables = [];
   const animalRegistry = new Map();
@@ -395,6 +602,9 @@ export function initLivingWorld({
     bounds.fencePerches = [...next.fencePerches];
     bounds.slotVisuals = next.slotVisuals;
     pastureSpots = makePastureSpots(bounds.gridSize);
+    animalRegistry.forEach((a) => { a.nav = null; });
+    villagerRegistry.forEach((v) => { v.nav = null; });
+    lastNavSigAt = -Infinity;
     cottageHome = gridToWorld(-1.2, -0.5, 2.5, bounds.gridSize);
 
     const newPads = makeFrogPads(bounds.pondCenter);
@@ -471,19 +681,13 @@ export function initLivingWorld({
       a.feedTarget = null;
     }
 
-    const dx = a.tx - a.x;
-    const dz = a.tz - a.z;
-    const dist = Math.hypot(dx, dz);
+    const sp = a.feedTarget ? a.speed * 1.35 : a.speed;
+    const navState = walkActor(a, state, a.tx, a.tz, now, dtSec, sp);
     let bob = 0;
 
-    if (dist > 0.08) {
-      const sp = a.feedTarget ? a.speed * 1.35 : a.speed;
-      const step = Math.min(dist, sp * dtSec);
-      a.x += (dx / dist) * step;
-      a.z += (dz / dist) * step;
-      a.group.rotation.y = Math.atan2(dx, dz);
+    if (navState === 'moving') {
       bob = Math.abs(Math.sin(now / 150 + a.x)) * (a.species === 'rabbit' ? 0.09 : 0.03);
-    } else if (dtSec > 0) {
+    } else if (navState === 'arrived' && dtSec > 0) {
       a.wait -= dtSec;
       if (a.wait <= 0) {
         a.wait = 1.8 + Math.random() * 2.6;
@@ -505,7 +709,7 @@ export function initLivingWorld({
       const wagSp = now < a.hopUntil || a.feedTarget ? 18 : 6;
       a.parts.tail.rotation.z = Math.sin((now / 1000) * wagSp) * 0.35;
     }
-    if (a.parts?.head && dist <= 0.08) {
+    if (a.parts?.head && navState === 'arrived') {
       a.parts.head.rotation.x = Math.max(0, Math.sin(now / 900 + a.x)) * 0.25;
     }
   }
@@ -515,6 +719,10 @@ export function initLivingWorld({
     const effSpeed = state.speed === 0 ? 0 : state.speed === 2 ? 2 : 1;
     const dtSec = rawDtSec * effSpeed;
     const N = gridOf(state);
+    if (now - lastNavSigAt > 250) {
+      navSig = navSignature(state);
+      lastNavSigAt = now;
+    }
 
     const bList = Object.entries(state.buildings || {});
     const hasBarn = bList.some(([, b]) => b && b.type === 'barn');
@@ -809,9 +1017,9 @@ export function initLivingWorld({
         }
       }
 
-      // Party / Wedding gathering steering
-      const isGathering = (evObj?.type === 'party' || evObj?.type === 'wedding') && v.role !== 'firefighter' && v.role !== 'wedding';
-      if (isGathering && !v.pendingTask && Math.hypot(v.tx - v.x, v.tz - v.z) <= 0.12 && v.wait <= 0.2) {
+      // Event gathering steering
+      const isGathering = ['party', 'wedding', 'harvest_rush', 'market_order'].includes(evObj?.type) && v.role !== 'firefighter' && v.role !== 'wedding';
+      if (isGathering && !v.pendingTask && navArrived(v) && v.wait <= 0.2) {
         const gAnchor = gridToWorld(evObj.x, evObj.y, 0, N);
         const ang = (villagers.indexOf(v) / Math.max(1, villagers.length)) * Math.PI * 2;
         v.tx = gAnchor.x + Math.cos(ang) * 1.15;
@@ -828,23 +1036,17 @@ export function initLivingWorld({
         continue;
       }
 
-      const dist = Math.hypot(v.tx - v.x, v.tz - v.z);
-      if (dist > 0.08) {
+      const navState = walkActor(v, state, v.tx, v.tz, now, dtSec, v.speed);
+      if (navState === 'moving') {
         v.seated = false;
         v.fishing = false;
         if (v.rodMesh) v.rodMesh.visible = false;
-        const step = Math.min(dist, v.speed * dtSec);
-        const dx = v.tx - v.x;
-        const dz = v.tz - v.z;
-        v.x += (dx / dist) * step;
-        v.z += (dz / dist) * step;
         const targetY = surfaceY(state, v.x, v.z);
         v.y = dtSec > 0 ? lerpExp(v.y, targetY, 12, dtSec) : targetY;
         const bob = effSpeed > 0 ? Math.abs(Math.sin(now / 140)) * 0.03 : 0;
         const hop = now < v.hopUntil ? Math.abs(Math.sin((v.hopUntil - now) / 110)) * 0.14 : 0;
         v.group.position.set(v.x, v.y + bob + hop, v.z);
-        if (step > 0) v.group.rotation.y = Math.atan2(dx, dz);
-      } else {
+      } else if (navState === 'arrived') {
         // Arrived at target!
         if (v.role === 'firefighter' && fireActive && onFireExtinguished) {
           spawnFx('ring', v.group.position);
@@ -935,6 +1137,8 @@ export function initLivingWorld({
             }
           }
         }
+      } else if (navState === 'blocked') {
+        v.wait = 0.2;
       }
     }
 
@@ -1025,5 +1229,7 @@ export function initLivingWorld({
     tossFeed,
     interactAnimal,
     interactVillager,
+    stats: navStatsNow,
+    resetStats: resetNavStats,
   };
 }

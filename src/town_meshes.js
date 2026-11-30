@@ -1,10 +1,13 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { addInk, makeGlowDisc, toonMat } from './meshes.js';
 import {
-  makeAwning, makeBalcony, makeBarrel, makeCrate, makeDormer,
-  makeGableRoof, makeLantern, makePlanter, makeSign, makeWindow,
+  makeAwning, makeArchedWindow, makeBalcony, makeBarrel, makeBayWindow, makeBanner,
+  makeChimneyPots, makeCrate, makeCross, makeDormer, makeFlowerBox, makeGableRoof,
+  makeLadder, makeLantern, makePlanter, makeRoseWindow, makeSign, makeClockFace,
+  makeTurret, makeWindow,
 } from './details.js';
 import { PATTERN_TEX } from './patterns.js';
+import { rng32 } from './sketch.js';
 
 const patternMat = (color, pattern, extra = {}) => toonMat(color, { map: PATTERN_TEX[pattern], ...extra });
 
@@ -71,6 +74,501 @@ function addStreetDetails(group, type, y0, mats) {
     bell.position.set(0.35, y0 + 0.16, 0.35);
     group.add(bell);
   }
+}
+
+const LANDMARK_STACK_TYPES = new Set(['chapel', 'church', 'tower', 'townhall']);
+
+function addLandmarkStack(group, type, count, y0, mats) {
+  const tierH = 0.34;
+  for (let f = 0; f < count; f++) {
+    const y = y0 + f * tierH;
+    const bodyMat = type === 'townhall' ? mats.wallMat : mats.stoneMat;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.74, tierH - 0.02, 0.74), bodyMat);
+    body.position.set(0, y + (tierH - 0.02) * 0.5, 0);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    addInk(body, { soft: true });
+    group.add(body);
+
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.028, 0.8), mats.stoneMat);
+    band.position.set(0, y + tierH - 0.014, 0);
+    group.add(band);
+
+    for (const [wx, wz, ry] of [[0, 0.382, 0], [0, -0.382, Math.PI], [0.382, 0, Math.PI / 2], [-0.382, 0, -Math.PI / 2]]) {
+      const win = makeWindow(0.12, 0.12, mats.winMat, mats.darkWoodMat, null);
+      win.position.set(wx, y + tierH * 0.53, wz);
+      win.rotation.y = ry;
+      group.add(win);
+    }
+    if (type === 'chapel' || type === 'church') {
+      for (const bx of [-0.34, 0.34]) {
+        const buttress = new THREE.Mesh(new THREE.BoxGeometry(0.08, tierH, 0.12), mats.stoneMat);
+        buttress.position.set(bx, y + tierH * 0.5, 0.36);
+        addInk(buttress, { soft: true });
+        group.add(buttress);
+      }
+    }
+  }
+}
+
+function makeCathedralBlock3D(cells, lead, winMat, seasonIdx, chapel) {
+  const group = new THREE.Group();
+  const winter = seasonIdx === 3;
+  const level = Math.max(...cells.map((c) => c.level || 1));
+  const floors = Math.max(...cells.map((c) => c.floors || 1));
+  const minX = Math.min(...cells.map((c) => c.x));
+  const maxX = Math.max(...cells.map((c) => c.x));
+  const minY = Math.min(...cells.map((c) => c.y));
+  const maxY = Math.max(...cells.map((c) => c.y));
+  const cols = maxX - minX + 1;
+  const rows = maxY - minY + 1;
+  const alongX = cols >= rows;
+  const bays = Math.max(cols, rows);
+  const length = bays * (chapel ? 0.8 : 0.92) - 0.04;
+  const naveW = chapel ? 0.48 : 0.56;
+  const aisleW = chapel ? 0.18 : 0.22;
+  const span = naveW + aisleW * 2;
+  const cx = (minX + maxX) * 0.5 - lead.x;
+  const cz = (minY + maxY) * 0.5 - lead.y;
+  const h = 0.58 + Math.min(2, level - 1) * 0.08 + Math.min(2, floors - 1) * 0.11;
+  const aisleH = h * 0.6;
+  const roofH = chapel ? 0.22 : 0.34;
+  const stoneMat = patternMat(winter ? '#dad7ce' : '#d8cbb2', 'stone');
+  const wallMat = patternMat(winter ? '#f2eee4' : '#eee7d8', 'plaster');
+  const roofMat = patternMat(winter ? '#c8d6dc' : '#5f7488', 'shingles');
+  const trimMat = toonMat('#b8ad96');
+  const goldMat = toonMat('#e2b84a');
+  const glassMat = toonMat(winter ? '#d6e6ec' : '#9ec4d8');
+
+  const dims = (long, cross) => (alongX ? [long, cross] : [cross, long]);
+  const setLocal = (mesh, u, v, y, ry = 0) => {
+    mesh.position.set(alongX ? cx + u : cx + v, y, alongX ? cz + v : cz + u);
+    mesh.rotation.y = ry;
+    return mesh;
+  };
+  const addBox = (long, height, cross, u, v, y, mat, ink = true) => {
+    const [sx, sz] = dims(long, cross);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(sx, height, sz), mat);
+    setLocal(box, u, v, y);
+    box.castShadow = true;
+    box.receiveShadow = true;
+    if (ink) addInk(box, { soft: true });
+    group.add(box);
+    return box;
+  };
+  const sideRotation = (v) => (alongX ? (v > 0 ? 0 : Math.PI) : (v > 0 ? Math.PI / 2 : -Math.PI / 2));
+  const frontRotation = alongX ? Math.PI / 2 : 0;
+
+  addBox(length + 0.14, 0.08, span + 0.1, 0, 0, 0.04, stoneMat);
+  for (const v of [-1, 1]) {
+    addBox(length, aisleH, aisleW, 0, v * (naveW + aisleW) * 0.5, 0.08 + aisleH * 0.5, wallMat);
+    const aisleRoof = makeGableRoof(length + 0.04, aisleW + 0.06, 0.09, roofMat, trimMat, wallMat);
+    setLocal(aisleRoof, 0, v * (naveW + aisleW) * 0.5, 0.08 + aisleH);
+    if (!alongX) aisleRoof.rotation.y = Math.PI / 2;
+    group.add(aisleRoof);
+  }
+  addBox(length, h, naveW, 0, 0, 0.08 + h * 0.5, wallMat);
+
+  const bayStep = length / bays;
+  for (let i = 0; i < bays; i++) {
+    const u = -length * 0.5 + (i + 0.5) * bayStep;
+    for (const v of [-1, 1]) {
+      const win = makeArchedWindow(chapel ? 0.09 : 0.11, chapel ? 0.14 : 0.18, glassMat, trimMat, null);
+      setLocal(win, u, v * (naveW * 0.5 + 0.012), 0.08 + h * 0.58, sideRotation(v));
+      group.add(win);
+    }
+    if (i < bays - 1) {
+      for (const v of [-1, 1]) {
+        addBox(0.08, h, 0.13, -length * 0.5 + (i + 1) * bayStep, v * (naveW * 0.5 + 0.05), 0.08 + h * 0.5, stoneMat);
+      }
+    }
+  }
+
+  const naveRoof = makeGableRoof(length + 0.08, naveW + 0.1, roofH, roofMat, trimMat, wallMat);
+  setLocal(naveRoof, 0, 0, 0.08 + h);
+  if (!alongX) naveRoof.rotation.y = Math.PI / 2;
+  group.add(naveRoof);
+
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(alongX ? length + 0.1 : 0.03, 0.035, alongX ? 0.03 : length + 0.1), trimMat);
+  ridge.position.set(cx, 0.08 + h + roofH + 0.01, cz);
+  group.add(ridge);
+
+  const rose = makeRoseWindow(chapel ? 0.09 : 0.12, trimMat, glassMat);
+  setLocal(rose, length * 0.5 + 0.015, 0, 0.08 + h * 0.72, frontRotation);
+  group.add(rose);
+  const door = makeArchedWindow(chapel ? 0.13 : 0.16, 0.26, trimMat, stoneMat, null);
+  setLocal(door, length * 0.5 + 0.02, 0, 0.08 + 0.14, frontRotation);
+  group.add(door);
+
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-naveW * 0.5, 0);
+  gableShape.lineTo(naveW * 0.5, 0);
+  gableShape.lineTo(0, roofH * 0.92);
+  gableShape.lineTo(-naveW * 0.5, 0);
+  const gable = new THREE.Mesh(new THREE.ExtrudeGeometry(gableShape, { depth: 0.035, bevelEnabled: false }), wallMat);
+  setLocal(gable, length * 0.5 + 0.012, 0, 0.08 + h, frontRotation);
+  addInk(gable, { soft: true });
+  group.add(gable);
+
+  for (const v of [-1, 1]) {
+    const pinnacle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, h * 0.9, 6), stoneMat);
+    setLocal(pinnacle, length * 0.5 - 0.02, v * (naveW * 0.5 - 0.01), 0.08 + h * 0.45);
+    addInk(pinnacle, { soft: true });
+    group.add(pinnacle);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.13, 6), roofMat);
+    setLocal(cap, length * 0.5 - 0.02, v * (naveW * 0.5 - 0.01), 0.08 + h * 0.9 + 0.06);
+    group.add(cap);
+  }
+
+  const towerW = chapel ? 0.32 : 0.42;
+  const towerH = chapel ? 0.54 : 0.82;
+  const towerU = length * 0.5 - towerW * 0.62;
+  const towerBase = 0.08 + h + roofH - 0.04;
+  addBox(towerW, towerH, towerW, towerU, 0, towerBase + towerH * 0.5, stoneMat);
+  for (const v of [-1, 1]) {
+    const belfry = makeArchedWindow(0.1, 0.15, glassMat, trimMat, null);
+    setLocal(belfry, towerU, v * (towerW * 0.5 + 0.012), towerBase + towerH * 0.66, sideRotation(v));
+    group.add(belfry);
+  }
+  const frontBelfry = makeArchedWindow(0.1, 0.15, glassMat, trimMat, null);
+  setLocal(frontBelfry, towerU + towerW * 0.5 + 0.012, 0, towerBase + towerH * 0.66, frontRotation);
+  group.add(frontBelfry);
+  const crownY = towerBase + towerH;
+  const spireH = chapel ? 0.26 : 0.4;
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(towerW * 0.72, spireH, 4), roofMat);
+  spire.rotation.y = Math.PI / 4;
+  setLocal(spire, towerU, 0, crownY + spireH * 0.5);
+  addInk(spire);
+  group.add(spire);
+  const cross = makeCross(chapel ? 0.12 : 0.17, goldMat);
+  setLocal(cross, towerU, 0, crownY + spireH + 0.06);
+  group.add(cross);
+
+  const apseU = -length * 0.5 - 0.08;
+  addBox(0.18, aisleH, naveW * 0.86, apseU, 0, 0.08 + aisleH * 0.5, wallMat);
+  const apseRoof = makeGableRoof(0.2, naveW * 0.9, 0.11, roofMat, trimMat, wallMat);
+  setLocal(apseRoof, apseU, 0, 0.08 + aisleH);
+  if (!alongX) apseRoof.rotation.y = Math.PI / 2;
+  group.add(apseRoof);
+
+  const snowCap = addSnowCap(group, crownY + spireH + 0.1, Math.max(length, span) * 0.92, Math.min(length, span) * 0.9);
+  const glowDisc = makeGlowDisc(Math.max(length, span) * 0.62);
+  glowDisc.position.y = 0.025;
+  group.add(glowDisc);
+  return { group, anim: {}, snowCap, glowDisc };
+}
+
+function makeClockTowerBlock3D(cells, lead, winMat, seasonIdx) {
+  const group = new THREE.Group();
+  const winter = seasonIdx === 3;
+  const level = Math.max(...cells.map((c) => c.level || 1));
+  const floors = Math.max(...cells.map((c) => c.floors || 1));
+  const minX = Math.min(...cells.map((c) => c.x));
+  const maxX = Math.max(...cells.map((c) => c.x));
+  const minY = Math.min(...cells.map((c) => c.y));
+  const maxY = Math.max(...cells.map((c) => c.y));
+  const alongX = maxX - minX >= maxY - minY;
+  const bays = Math.max(maxX - minX + 1, maxY - minY + 1);
+  const length = bays * 0.88 - 0.04;
+  const width = 0.66;
+  const cx = (minX + maxX) * 0.5 - lead.x;
+  const cz = (minY + maxY) * 0.5 - lead.y;
+  const h = 0.42 + Math.min(2, level - 1) * 0.06 + Math.min(2, floors - 1) * 0.08;
+  const stoneMat = patternMat(winter ? '#dad7ce' : '#d8cbb2', 'stone');
+  const wallMat = patternMat(winter ? '#f2eee4' : '#e7ddc9', 'plaster');
+  const roofMat = patternMat(winter ? '#c8d6dc' : '#5f7488', 'shingles');
+  const trimMat = toonMat('#b8ad96');
+  const goldMat = toonMat('#e2b84a');
+  const glassMat = toonMat(winter ? '#d6e6ec' : '#9ec4d8');
+  const dims = (long, cross) => (alongX ? [long, cross] : [cross, long]);
+  const place = (mesh, u, v, y, ry = 0) => {
+    mesh.position.set(alongX ? cx + u : cx + v, y, alongX ? cz + v : cz + u);
+    mesh.rotation.y = ry;
+    return mesh;
+  };
+  const addBox = (long, height, cross, u, v, y, mat) => {
+    const [sx, sz] = dims(long, cross);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(sx, height, sz), mat);
+    place(box, u, v, y);
+    box.castShadow = true;
+    box.receiveShadow = true;
+    addInk(box, { soft: true });
+    group.add(box);
+    return box;
+  };
+  const sideRy = (v) => (alongX ? (v > 0 ? 0 : Math.PI) : (v > 0 ? Math.PI / 2 : -Math.PI / 2));
+  const frontRy = alongX ? Math.PI / 2 : 0;
+
+  addBox(length + 0.12, 0.08, width + 0.12, 0, 0, 0.04, stoneMat);
+  addBox(length, h, width, 0, 0, 0.08 + h * 0.5, wallMat);
+  for (let i = 0; i < bays; i++) {
+    const u = -length * 0.5 + (i + 0.5) * (length / bays);
+    for (const v of [-1, 1]) {
+      const win = makeArchedWindow(0.11, 0.17, glassMat, trimMat, null);
+      place(win, u, v * (width * 0.5 + 0.012), 0.08 + h * 0.54, sideRy(v));
+      group.add(win);
+    }
+  }
+  const annexRoof = makeGableRoof(length + 0.08, width + 0.08, 0.14, roofMat, trimMat, wallMat);
+  place(annexRoof, 0, 0, 0.08 + h);
+  if (!alongX) annexRoof.rotation.y = Math.PI / 2;
+  group.add(annexRoof);
+
+  const towerW = 0.46;
+  const towerH = 0.92 + Math.min(2, level - 1) * 0.12;
+  const towerU = length * 0.5 - towerW * 0.58;
+  const towerBase = 0.08 + h + 0.1;
+  addBox(towerW, towerH, towerW, towerU, 0, towerBase + towerH * 0.5, stoneMat);
+  for (const [du, dv, ry] of [[towerW * 0.5 + 0.012, 0, frontRy], [-towerW * 0.5 - 0.012, 0, frontRy + Math.PI], [0, towerW * 0.5 + 0.012, sideRy(1)], [0, -towerW * 0.5 - 0.012, sideRy(-1)]]) {
+    const clock = makeClockFace(0.13, trimMat, goldMat);
+    place(clock, towerU + du, dv, towerBase + towerH * 0.66, ry);
+    group.add(clock);
+  }
+  for (const v of [-1, 1]) {
+    const belfry = makeArchedWindow(0.1, 0.16, glassMat, trimMat, null);
+    place(belfry, towerU, v * (towerW * 0.5 + 0.012), towerBase + towerH * 0.28, sideRy(v));
+    group.add(belfry);
+  }
+  const cornice = new THREE.Mesh(new THREE.BoxGeometry(towerW + 0.12, 0.06, towerW + 0.12), trimMat);
+  place(cornice, towerU, 0, towerBase + towerH - 0.02);
+  cornice.rotation.y = alongX ? 0 : Math.PI / 2;
+  group.add(cornice);
+
+  const crownY = towerBase + towerH + 0.03;
+  const cap1 = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.22, 4), roofMat);
+  cap1.rotation.y = Math.PI / 4;
+  place(cap1, towerU, 0, crownY + 0.1);
+  addInk(cap1);
+  group.add(cap1);
+  const cap2 = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.18, 4), roofMat);
+  cap2.rotation.y = Math.PI / 4;
+  place(cap2, towerU, 0, crownY + 0.3);
+  group.add(cap2);
+  const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), goldMat);
+  place(finial, towerU, 0, crownY + 0.44);
+  group.add(finial);
+
+  const snowCap = addSnowCap(group, crownY + 0.42, Math.max(length, width) * 0.82, Math.min(length, width) * 0.9);
+  const glowDisc = makeGlowDisc(Math.max(length, width) * 0.62);
+  glowDisc.position.y = 0.025;
+  group.add(glowDisc);
+  return { group, anim: {}, snowCap, glowDisc };
+}
+
+function makeCivicHallBlock3D(cells, lead, winMat, seasonIdx) {
+  const group = new THREE.Group();
+  const winter = seasonIdx === 3;
+  const level = Math.max(...cells.map((c) => c.level || 1));
+  const floors = Math.max(...cells.map((c) => c.floors || 1));
+  const minX = Math.min(...cells.map((c) => c.x));
+  const maxX = Math.max(...cells.map((c) => c.x));
+  const minY = Math.min(...cells.map((c) => c.y));
+  const maxY = Math.max(...cells.map((c) => c.y));
+  const alongX = maxX - minX >= maxY - minY;
+  const bays = Math.max(maxX - minX + 1, maxY - minY + 1);
+  const length = bays * 0.9 - 0.04;
+  const width = 0.7;
+  const cx = (minX + maxX) * 0.5 - lead.x;
+  const cz = (minY + maxY) * 0.5 - lead.y;
+  const h = 0.46 + Math.min(2, level - 1) * 0.07 + Math.min(2, floors - 1) * 0.09;
+  const stoneMat = patternMat(winter ? '#dad7ce' : '#d8cbb2', 'stone');
+  const wallMat = patternMat(winter ? '#f2eee4' : '#ead9c2', 'plaster');
+  const roofMat = patternMat(winter ? '#c8d6dc' : '#a86472', 'shingles');
+  const trimMat = toonMat('#c77c64');
+  const goldMat = toonMat('#e2b84a');
+  const glassMat = toonMat(winter ? '#d6e6ec' : '#9ec4d8');
+  const dims = (long, cross) => (alongX ? [long, cross] : [cross, long]);
+  const place = (mesh, u, v, y, ry = 0) => {
+    mesh.position.set(alongX ? cx + u : cx + v, y, alongX ? cz + v : cz + u);
+    mesh.rotation.y = ry;
+    return mesh;
+  };
+  const addBox = (long, height, cross, u, v, y, mat) => {
+    const [sx, sz] = dims(long, cross);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(sx, height, sz), mat);
+    place(box, u, v, y);
+    box.castShadow = true;
+    box.receiveShadow = true;
+    addInk(box, { soft: true });
+    group.add(box);
+    return box;
+  };
+  const sideRy = (v) => (alongX ? (v > 0 ? 0 : Math.PI) : (v > 0 ? Math.PI / 2 : -Math.PI / 2));
+  const frontRy = alongX ? Math.PI / 2 : 0;
+
+  addBox(length + 0.12, 0.08, width + 0.12, 0, 0, 0.04, stoneMat);
+  addBox(length, h, width, 0, 0, 0.08 + h * 0.5, wallMat);
+  for (let i = 0; i < bays; i++) {
+    const u = -length * 0.5 + (i + 0.5) * (length / bays);
+    for (const v of [-1, 1]) {
+      const win = makeArchedWindow(0.12, 0.18, glassMat, trimMat, null);
+      place(win, u, v * (width * 0.5 + 0.012), 0.08 + h * 0.56, sideRy(v));
+      group.add(win);
+    }
+  }
+  const roof = makeGableRoof(length + 0.08, width + 0.08, 0.18, roofMat, trimMat, wallMat);
+  place(roof, 0, 0, 0.08 + h);
+  if (!alongX) roof.rotation.y = Math.PI / 2;
+  group.add(roof);
+
+  for (const u of [-0.18, 0, 0.18]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, h * 0.82, 8), stoneMat);
+    place(col, length * 0.5 - 0.03, u, 0.08 + h * 0.41);
+    group.add(col);
+  }
+  const pedimentShape = new THREE.Shape();
+  pedimentShape.moveTo(-width * 0.5, 0);
+  pedimentShape.lineTo(width * 0.5, 0);
+  pedimentShape.lineTo(0, 0.2);
+  pedimentShape.lineTo(-width * 0.5, 0);
+  const pediment = new THREE.Mesh(new THREE.ExtrudeGeometry(pedimentShape, { depth: 0.04, bevelEnabled: false }), stoneMat);
+  place(pediment, length * 0.5 + 0.012, 0, 0.08 + h, frontRy);
+  addInk(pediment, { soft: true });
+  group.add(pediment);
+
+  const domeH = 0.24;
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.16, 8), stoneMat);
+  place(drum, 0, 0, 0.08 + h + 0.18 + 0.08);
+  addInk(drum, { soft: true });
+  group.add(drum);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), roofMat);
+  place(dome, 0, 0, 0.08 + h + 0.18 + 0.16);
+  addInk(dome, { soft: true });
+  group.add(dome);
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), goldMat);
+  place(bell, 0, 0, 0.08 + h + 0.18 + 0.16 + domeH);
+  group.add(bell);
+
+  const snowCap = addSnowCap(group, 0.08 + h + 0.5, Math.max(length, width) * 0.86, Math.min(length, width) * 0.9);
+  const glowDisc = makeGlowDisc(Math.max(length, width) * 0.62);
+  glowDisc.position.y = 0.025;
+  group.add(glowDisc);
+  return { group, anim: {}, snowCap, glowDisc };
+}
+
+export function makeLandmarkBlock3D(cells, lead, winMat, seasonIdx) {
+  const group = new THREE.Group();
+  const winter = seasonIdx === 3;
+  const type = cells[0].type;
+  if (type === 'tower') return makeClockTowerBlock3D(cells, lead, winMat, seasonIdx);
+  if (type === 'townhall') return makeCivicHallBlock3D(cells, lead, winMat, seasonIdx);
+  if (type === 'church' || type === 'chapel') {
+    return makeCathedralBlock3D(cells, lead, winMat, seasonIdx, type === 'chapel');
+  }
+  const maxLevel = Math.max(...cells.map((c) => c.level || 1));
+  const maxFloors = Math.max(...cells.map((c) => c.floors || 1));
+  const minX = Math.min(...cells.map((c) => c.x));
+  const maxX = Math.max(...cells.map((c) => c.x));
+  const minY = Math.min(...cells.map((c) => c.y));
+  const maxY = Math.max(...cells.map((c) => c.y));
+  const cols = maxX - minX + 1;
+  const rows = maxY - minY + 1;
+  const w = cols * 0.94 - 0.06;
+  const d = rows * 0.94 - 0.06;
+  const cx = (minX + maxX) * 0.5 - lead.x;
+  const cz = (minY + maxY) * 0.5 - lead.y;
+  const civic = type === 'townhall';
+  const stoneMat = patternMat(winter ? '#dad7ce' : '#d8cbb2', 'stone');
+  const wallMat = patternMat(winter ? '#f2eee4' : (civic ? '#ead9c2' : '#e8e2d5'), 'plaster');
+  const roofMat = patternMat(winter ? '#c8d6dc' : (civic ? '#a86472' : '#6f8594'), 'shingles');
+  const trimMat = toonMat(civic ? '#c77c64' : '#b8ad96');
+  const goldMat = toonMat('#e2b84a');
+  const h = 0.5 + Math.min(2, maxLevel - 1) * 0.08 + Math.min(2, maxFloors - 1) * 0.12;
+  const roofH = 0.24;
+
+  const podium = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.08, d + 0.08), stoneMat);
+  podium.position.set(cx, 0.04, cz);
+  podium.receiveShadow = true;
+  addInk(podium, { soft: true });
+  group.add(podium);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+  body.position.set(cx, 0.08 + h * 0.5, cz);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  addInk(body);
+  group.add(body);
+
+  const frontZ = cz + d * 0.5 + 0.012;
+  const backZ = cz - d * 0.5 - 0.012;
+  const winCount = Math.max(2, cols * 2);
+  for (let i = 0; i < winCount; i++) {
+    const wx = cx - w * 0.5 + (i + 0.5) * (w / winCount);
+    const win = makeArchedWindow(0.13, 0.19, winMat, trimMat, null);
+    win.position.set(wx, 0.08 + h * 0.58, frontZ);
+    group.add(win);
+    const back = makeArchedWindow(0.13, 0.19, winMat, trimMat, null);
+    back.position.set(wx, 0.08 + h * 0.58, backZ);
+    back.rotation.y = Math.PI;
+    group.add(back);
+  }
+
+  for (const sx of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.07, h, 0.1), stoneMat);
+    side.position.set(cx + sx * (w * 0.5 - 0.04), 0.08 + h * 0.5, frontZ);
+    addInk(side, { soft: true });
+    group.add(side);
+  }
+
+  if (civic) {
+    const door = makeArchedWindow(0.22, 0.34, trimMat, stoneMat, null);
+    door.position.set(cx, 0.08 + 0.18, frontZ + 0.01);
+    group.add(door);
+    for (const px of [-0.2, 0.2]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, h * 0.8, 7), stoneMat);
+      col.position.set(cx + px, 0.08 + h * 0.45, frontZ + 0.04);
+      group.add(col);
+    }
+  } else if (type === 'church' || type === 'chapel') {
+    const rose = makeRoseWindow(Math.min(0.14, w * 0.14), trimMat, winMat);
+    rose.position.set(cx, 0.08 + h * 0.72, frontZ + 0.01);
+    group.add(rose);
+  }
+
+  const roof = makeGableRoof(w + 0.08, d + 0.08, roofH, roofMat, trimMat, wallMat);
+  roof.position.set(cx, 0.08 + h, cz);
+  group.add(roof);
+
+  const towerH = type === 'tower' ? 0.62 : type === 'church' ? 0.52 : type === 'chapel' ? 0.44 : 0.36;
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(0.32, towerH, 0.32), stoneMat);
+  tower.position.set(cx, 0.08 + h + roofH + towerH * 0.5 - 0.04, cz);
+  tower.castShadow = true;
+  addInk(tower);
+  group.add(tower);
+
+  const crownY = 0.08 + h + roofH + towerH - 0.04;
+  if (type === 'church' || type === 'chapel') {
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.24, type === 'church' ? 0.3 : 0.24, 4), roofMat);
+    spire.rotation.y = Math.PI / 4;
+    spire.position.set(cx, crownY + 0.14, cz);
+    addInk(spire);
+    group.add(spire);
+    const cross = makeCross(0.14, goldMat);
+    cross.position.set(cx, crownY + 0.36, cz);
+    group.add(cross);
+  } else if (type === 'tower') {
+    const clock = makeClockFace(0.12, trimMat, goldMat);
+    clock.position.set(cx, crownY - towerH * 0.55, cz + 0.17);
+    group.add(clock);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.24, 8), roofMat);
+    cap.position.set(cx, crownY + 0.11, cz);
+    addInk(cap);
+    group.add(cap);
+  } else {
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.5), roofMat);
+    dome.position.set(cx, crownY + 0.03, cz);
+    addInk(dome, { soft: true });
+    group.add(dome);
+    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), goldMat);
+    bell.position.set(cx, crownY + 0.24, cz);
+    group.add(bell);
+  }
+
+  const snowCap = addSnowCap(group, crownY + 0.2, Math.max(w, d) * 0.9, Math.min(w, d) * 0.9);
+  const glowDisc = makeGlowDisc(Math.max(w, d) * 0.62);
+  glowDisc.position.y = 0.025;
+  group.add(glowDisc);
+  return { group, anim: {}, snowCap, glowDisc };
 }
 
 export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
@@ -618,11 +1116,16 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     spire.castShadow = true;
     addInk(spire);
     group.add(spire);
+    const belfryArch = makeArchedWindow(0.13, 0.16, darkWoodMat, stoneMat, null);
+    belfryArch.position.set(0, roofY + 0.2, 0.026);
+    group.add(belfryArch);
+    const cross = makeCross(0.12, goldMat);
+    cross.position.set(0, spire.position.y + (sanctuary || level >= 3 ? 0.32 : 0.23), -0.14);
+    group.add(cross);
     snowCap = addSnowCap(group, roofY + 0.1, 0.8, 0.96);
 
-    const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 8), winMat);
-    rose.rotation.x = Math.PI / 2;
-    rose.position.set(0, y0 + 0.31, 0.39);
+    const rose = makeRoseWindow(0.1, stoneMat, winMat);
+    rose.position.set(0, y0 + 0.31, 0.4);
     group.add(rose);
 
     for (const x of [-0.25, 0.25]) {
@@ -635,8 +1138,8 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       group.add(sideWin);
     }
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.04), darkWoodMat);
-    door.position.set(0, y0 + 0.1, 0.39);
+    const door = makeArchedWindow(0.16, 0.21, darkWoodMat, stoneMat, null);
+    door.position.set(0, y0 + 0.11, 0.4);
     group.add(door);
     topMastY = roofY + 0.9;
   } else if (type === 'church') {
@@ -663,8 +1166,8 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       buttress.position.set(x, y0 + nH * 0.38, 0.37);
       addInk(buttress, { soft: true });
       group.add(buttress);
-      const sideWin = makeWindow(0.09, 0.18, winMat, stoneMat, null);
-      sideWin.position.set(x, y0 + nH * 0.52, 0.34);
+      const sideWin = makeArchedWindow(0.09, 0.18, winMat, stoneMat, null);
+      sideWin.position.set(x, y0 + nH * 0.52, 0.36);
       group.add(sideWin);
     }
 
@@ -681,6 +1184,9 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
         sp.position.set(sx, y0 + nH + 0.68, 0.22);
         addInk(sp);
         group.add(sp);
+        const cross = makeCross(0.1, winMat);
+        cross.position.set(sx, sp.position.y + 0.27, 0.22);
+        group.add(cross);
       }
       topMastY = y0 + nH + 0.98;
     } else {
@@ -694,15 +1200,17 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       spire.position.set(0, y0 + nH + (level >= 2 ? 0.62 : 0.52), 0.2);
       addInk(spire);
       group.add(spire);
+      const cross = makeCross(0.11, goldMat);
+      cross.position.set(0, spire.position.y + 0.26, 0.2);
+      group.add(cross);
       topMastY = y0 + nH + 0.9;
     }
 
-    const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 8), winMat);
-    rose.rotation.x = Math.PI / 2;
-    rose.position.set(0, y0 + 0.34, 0.4);
+    const rose = makeRoseWindow(0.11, stoneMat, winMat);
+    rose.position.set(0, y0 + 0.34, 0.41);
     group.add(rose);
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.04), darkWoodMat);
-    door.position.set(0, y0 + 0.11, 0.4);
+    const door = makeArchedWindow(0.18, 0.23, darkWoodMat, stoneMat, null);
+    door.position.set(0, y0 + 0.12, 0.41);
     group.add(door);
   } else if (type === 'tower') {
     const lighthouse = ctx.h >= 6;
@@ -726,11 +1234,27 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       const band = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.23, 0.16, 8), roofTerracotta);
       band.position.y = y0 + 0.32 + shaftH * 0.5;
       group.add(band);
+      const band2 = band.clone();
+      band2.position.y = y0 + 0.32 + shaftH * 0.16;
+      group.add(band2);
 
       const lanternRoom = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.2, 8), winMat);
       lanternRoom.position.y = y0 + 0.32 + shaftH + 0.1;
       addInk(lanternRoom, { soft: true });
       group.add(lanternRoom);
+
+      const galleryY = y0 + 0.32 + shaftH;
+      const rail = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.012, 4, 12), darkWoodMat);
+      rail.rotation.x = -Math.PI / 2;
+      rail.position.set(0, galleryY, 0);
+      addInk(rail, { soft: true });
+      group.add(rail);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.1, 0.018), darkWoodMat);
+        post.position.set(Math.cos(a) * 0.2, galleryY - 0.04, Math.sin(a) * 0.2);
+        group.add(post);
+      }
 
       const dome = new THREE.Mesh(new THREE.ConeGeometry(0.23, 0.24, 8), roofTerracotta);
       dome.position.y = y0 + 0.32 + shaftH + 0.32;
@@ -753,18 +1277,23 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       topMastY = y0 + 0.32 + shaftH + 0.46;
     } else {
       for (const [rx, rz, ry] of [[0, 0.19, 0], [0, -0.19, Math.PI], [0.19, 0, Math.PI / 2], [-0.19, 0, -Math.PI / 2]]) {
-        const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.03, 8), winMat);
-        dial.rotation.x = Math.PI / 2;
-        dial.rotation.z = ry;
+        const dial = makeClockFace(0.095, winMat, darkWoodMat);
         dial.position.set(rx, y0 + 0.32 + shaftH * 0.74, rz);
+        dial.rotation.y = ry;
         group.add(dial);
       }
+      const belfry = makeArchedWindow(0.12, 0.18, darkWoodMat, stoneMat, null);
+      belfry.position.set(0, y0 + 0.32 + shaftH * 0.45, 0.2);
+      group.add(belfry);
       const spire = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.42, 4), roofSlate);
       spire.rotation.y = Math.PI / 4;
       spire.position.y = y0 + 0.32 + shaftH + 0.21;
       spire.castShadow = true;
       addInk(spire);
       group.add(spire);
+      const finial = makeCross(0.09, goldMat);
+      finial.position.y = spire.position.y + 0.25;
+      group.add(finial);
       snowCap = addSnowCap(group, y0 + 0.32 + shaftH + 0.32, 0.56, 0.56);
       topMastY = y0 + 0.32 + shaftH + 0.44;
     }
@@ -795,6 +1324,16 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     skiff.position.set(0.1, y0 + 0.07, 0.22);
     addInk(skiff, { soft: true });
     group.add(skiff);
+
+    for (const bx of [-0.3, 0.3]) {
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.1, 6), darkWoodMat);
+      bollard.position.set(bx, y0 + 0.14, 0.1);
+      addInk(bollard, { soft: true });
+      group.add(bollard);
+    }
+    const harborFlag = makeBanner(roofTerracotta, darkWoodMat);
+    harborFlag.position.set(0.3, y0 + 0.16, -0.28);
+    group.add(harborFlag);
 
     if (level >= 2) {
       const crane = new THREE.Group();
@@ -852,6 +1391,16 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       group.add(crate);
     }
 
+    const portFlag = makeBanner(roofSlate, darkWoodMat);
+    portFlag.position.set(0.28, y0 + 0.14, -0.22);
+    group.add(portFlag);
+    for (const bx of [-0.28, 0.28]) {
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.1, 6), darkWoodMat);
+      bollard.position.set(bx, y0 + 0.16, 0.16);
+      addInk(bollard, { soft: true });
+      group.add(bollard);
+    }
+
     const crane = new THREE.Group();
     crane.position.set(0.28, y0 + 0.12, -0.22);
     const cTower = new THREE.Mesh(new THREE.BoxGeometry(0.08, level >= 2 ? 0.66 : 0.52, 0.08), toonMat('#c95648'));
@@ -883,6 +1432,14 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       col.position.set(px, y0 + 0.17, 0.32);
       group.add(col);
     }
+    for (const px of [-0.16, 0, 0.16]) {
+      const w = makeArchedWindow(0.1, 0.16, winMat, wallMat, null);
+      w.position.set(px, y0 + 0.2, 0.31);
+      group.add(w);
+    }
+    const pediment = makeGableRoof(0.66, 0.16, 0.14, wallMat, stoneMat, wallMat);
+    pediment.position.set(0, y0 + h - 0.02, 0.3);
+    group.add(pediment);
     const roof = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.3, 4), roofSlate);
     roof.rotation.y = Math.PI / 4;
     roof.scale.set(1.2, 1, 0.92);
@@ -892,9 +1449,8 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     snowCap = addSnowCap(group, y0 + h + 0.24, 1.04, 0.82);
 
     if (level >= 2) {
-      const clock = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.04, 8), winMat);
-      clock.rotation.x = Math.PI / 2;
-      clock.position.set(0, y0 + h - 0.04, 0.31);
+      const clock = makeClockFace(0.08, winMat, darkWoodMat);
+      clock.position.set(0, y0 + h - 0.04, 0.32);
       group.add(clock);
     }
     if (level >= 3) {
@@ -902,6 +1458,9 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       dome.position.y = y0 + h + 0.22;
       addInk(dome, { soft: true });
       group.add(dome);
+      const crown = makeCross(0.1, goldMat);
+      crown.position.y = dome.position.y + 0.28;
+      group.add(crown);
     }
     topMastY = y0 + h + 0.5;
   } else if (type === 'firehouse') {
@@ -911,8 +1470,8 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     addInk(body);
     group.add(body);
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.04), toonMat('#efe5d2'));
-    door.position.set(-0.1, y0 + 0.13, 0.3);
+    const door = makeArchedWindow(0.26, 0.27, toonMat('#efe5d2'), toonMat('#f7f1e5'), null);
+    door.position.set(-0.1, y0 + 0.14, 0.31);
     addInk(door, { soft: true });
     group.add(door);
 
@@ -931,6 +1490,12 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     bell.position.set(0.22, y0 + (level >= 3 ? 0.96 : 0.76), -0.1);
     group.add(bell);
     anim.bell = bell;
+    const bellArch = makeArchedWindow(0.16, 0.2, darkWoodMat, wallMat, null);
+    bellArch.position.set(0.22, bell.position.y - 0.04, 0.025);
+    group.add(bellArch);
+    const ladder = makeLadder(0.13, level >= 3 ? 0.5 : 0.36, darkWoodMat);
+    ladder.position.set(0.22, y0 + 0.22, 0.03);
+    group.add(ladder);
 
     if (level >= 2) {
       // Parked red fire cart
@@ -1093,10 +1658,599 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     group.add(finial);
   }
 
+  if (LANDMARK_STACK_TYPES.has(type)) {
+    const extra = Math.max(0, Math.min(4, (ctx.floors || 1) - 1));
+    if (extra > 0) {
+      const upper = new THREE.Group();
+      for (const child of [...group.children]) {
+        if (child !== pad && child !== glowDisc) upper.add(child);
+      }
+      upper.position.y = extra * 0.34;
+      group.add(upper);
+      addLandmarkStack(group, type, extra, y0, { stoneMat, wallMat, darkWoodMat, winMat });
+    }
+  }
+
   glowDisc = makeGlowDisc(0.76);
   glowDisc.position.y = 0.025;
   group.add(glowDisc);
 
+  return { group, anim, snowCap, glowDisc };
+}
+
+function heightRuns(cells, heightOf) {
+  const byKey = new Map(cells.map((c) => [`${c.x},${c.y}`, c]));
+  const seen = new Set();
+  const runs = [];
+  const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  for (const cell of cells) {
+    const key = `${cell.x},${cell.y}`;
+    if (seen.has(key)) continue;
+    const h = heightOf(cell);
+    const run = [cell];
+    seen.add(key);
+    for (let i = 0; i < run.length; i++) {
+      for (const [dx, dy] of dirs) {
+        const nKey = `${run[i].x + dx},${run[i].y + dy}`;
+        const next = byKey.get(nKey);
+        if (!next || seen.has(nKey) || Math.abs(heightOf(next) - h) > 0.001) continue;
+        seen.add(nKey);
+        run.push(next);
+      }
+    }
+    runs.push(run);
+  }
+  return runs;
+}
+
+export function makeRowHouse3D(cells, lead, winMat, seasonIdx) {
+  const group = new THREE.Group();
+  const anim = {};
+  const winter = seasonIdx === 3;
+  const floorH = 0.34;
+  const heightOf = (c) => c.floors * floorH;
+  const byKey = new Map(cells.map((c) => [`${c.x},${c.y}`, c]));
+  const runs = heightRuns(cells, heightOf);
+  const minX = Math.min(...cells.map((c) => c.x));
+  const maxX = Math.max(...cells.map((c) => c.x));
+  const minY = Math.min(...cells.map((c) => c.y));
+  const maxY = Math.max(...cells.map((c) => c.y));
+  const cx = (minX + maxX) * 0.5 - lead.x;
+  const cz = (minY + maxY) * 0.5 - lead.y;
+  const w = maxX - minX + 0.94;
+  const d = maxY - minY + 0.94;
+  const padH = Math.max(...cells.map((c) => (c.level >= 3 ? 0.1 : c.level >= 2 ? 0.08 : 0.04)));
+  const y0 = padH;
+  const stoneMat = patternMat(winter ? '#dad7ce' : '#d8cbb2', 'stone');
+  const woodMat = patternMat('#9c7c58', 'timber');
+  const darkWoodMat = patternMat('#6e553e', 'timber');
+  const snowGroup = new THREE.Group();
+
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, padH, d + 0.04), stoneMat);
+  pad.position.set(cx, padH * 0.5, cz);
+  pad.receiveShadow = true;
+  addInk(pad, { soft: true });
+  group.add(pad);
+  group.add(snowGroup);
+
+  function placeSide(mesh, side, off, y, x, z) {
+    const edge = 0.505;
+    if (side === 's') mesh.position.set(x + off, y, z + edge);
+    else if (side === 'n') {
+      mesh.position.set(x - off, y, z - edge);
+      mesh.rotation.y = Math.PI;
+    } else if (side === 'e') {
+      mesh.position.set(x + edge, y, z + off);
+      mesh.rotation.y = Math.PI / 2;
+    } else {
+      mesh.position.set(x - edge, y, z - off);
+      mesh.rotation.y = -Math.PI / 2;
+    }
+    group.add(mesh);
+  }
+
+  for (const run of runs) {
+    const h = heightOf(run[0]);
+    const floors = Math.round(h / floorH);
+    const lvl = Math.max(...run.map((c) => c.level));
+    const runMinX = Math.min(...run.map((c) => c.x));
+    const runMaxX = Math.max(...run.map((c) => c.x));
+    const runMinY = Math.min(...run.map((c) => c.y));
+    const runMaxY = Math.max(...run.map((c) => c.y));
+    const rcx = (runMinX + runMaxX) * 0.5 - lead.x;
+    const rcz = (runMinY + runMaxY) * 0.5 - lead.y;
+    const rw = runMaxX - runMinX + 0.94;
+    const rd = runMaxY - runMinY + 0.94;
+    const alongX = rw >= rd;
+    const theme = BLOCK_PALETTES[run[0].palette % BLOCK_PALETTES.length];
+    const runWallMat = patternMat(winter ? '#f2eee4' : theme.wall, 'plaster');
+    const runRoofMat = patternMat(winter ? '#d2dce0' : theme.roof, 'shingles');
+    const bandMat = patternMat(theme.trim, 'stone');
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(rw, h, rd), runWallMat);
+    body.position.set(rcx, y0 + h * 0.5, rcz);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    addInk(body);
+    group.add(body);
+
+    for (let f = 1; f < floors; f++) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(rw + 0.03, 0.026, rd + 0.03), bandMat);
+      band.position.set(rcx, y0 + f * floorH, rcz);
+      group.add(band);
+    }
+
+    for (const cell of run) {
+      const x = cell.x - lead.x;
+      const z = cell.y - lead.y;
+      const pal = BLOCK_PALETTES[cell.palette % BLOCK_PALETTES.length];
+      const wallMat = patternMat(winter ? '#f2eee4' : pal.wall, 'plaster');
+      const trimMat = toonMat(pal.trim);
+      const coverMat = patternMat(winter ? '#d2dce0' : pal.roof, 'shingles');
+      const rand = rng32((cell.x * 73856093) ^ (cell.y * 19349663) ^ 0x51a7e);
+      const arched = rand() < 0.42;
+      const shutterMat = rand() < 0.55 ? darkWoodMat : null;
+      const flowerBox = rand() < 0.45;
+      const bayWindow = rand() < 0.3;
+      const turret = rand() < 0.22 && cell.floors >= 2;
+      const banner = rand() < 0.22 && cell.level >= 2;
+      const sides = [
+        ['n', 0, -1], ['e', 1, 0], ['s', 0, 1], ['w', -1, 0],
+      ].map(([side, dx, dy]) => {
+        const next = byKey.get(`${cell.x + dx},${cell.y + dy}`);
+        const from = next ? heightOf(next) : 0;
+        return from + 0.001 < h ? { side, from } : null;
+      }).filter(Boolean);
+      if (!sides.length) continue;
+
+      for (const { side, from } of sides) {
+        const stripH = h - from;
+        const vertical = side === 'e' || side === 'w';
+        const panel = new THREE.Mesh(
+          new THREE.BoxGeometry(vertical ? 0.03 : 0.98, stripH, vertical ? 0.98 : 0.03),
+          wallMat,
+        );
+        panel.position.set(
+          x + (side === 'e' ? 0.495 : side === 'w' ? -0.495 : 0),
+          y0 + (from + h) * 0.5,
+          z + (side === 's' ? 0.495 : side === 'n' ? -0.495 : 0),
+        );
+        group.add(panel);
+      }
+
+      const full = sides.filter((s) => s.from === 0).map((s) => s.side);
+      const front = full.includes('s') ? 's' : full.includes('e') ? 'e' : full.includes('w') ? 'w' : full.includes('n') ? 'n' : sides[0].side;
+
+      if (full.includes(front)) {
+        const door = arched
+          ? makeArchedWindow(0.16, 0.26, darkWoodMat, trimMat, null)
+          : new THREE.Group();
+        if (!arched) {
+          const frame = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.27, 0.02), trimMat);
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.03), darkWoodMat);
+          panel.position.z = 0.02;
+          door.add(frame, panel);
+        }
+        placeSide(door, front, 0, y0 + 0.15, x, z);
+        addInk(door);
+        for (const off of [-0.47, 0.47]) {
+          const seam = new THREE.Mesh(new THREE.BoxGeometry(0.018, h, 0.035), trimMat);
+          placeSide(seam, front, off, y0 + h * 0.5, x, z);
+        }
+      }
+
+      for (const { side, from } of sides) {
+        const firstF = Math.ceil((from + 0.02) / floorH);
+        for (let f = firstF; f < floors; f++) {
+          const y = y0 + f * floorH + 0.19;
+          if (y - 0.09 < y0 + from || y + 0.09 > y0 + h) continue;
+          const offs = side === front ? [-0.23, 0.23] : [0];
+          for (const off of offs) {
+            const win = arched
+              ? makeArchedWindow(0.115, 0.135, winMat, darkWoodMat, shutterMat)
+              : makeWindow(0.115, 0.125, winMat, darkWoodMat, shutterMat);
+            placeSide(win, side, off, y, x, z);
+            if (flowerBox && side === front && f === 0 && off > 0) {
+              const box = makeFlowerBox(woodMat, toonMat(pal.roof));
+              placeSide(box, side, off, y - 0.11, x, z);
+            }
+          }
+        }
+      }
+
+      if (cell.level >= 2 && front === 's' && full.includes('s')) {
+        const awning = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.035, 0.14), coverMat);
+        awning.position.set(x, y0 + 0.29, z + 0.56);
+        awning.rotation.x = 0.24;
+        addInk(awning, { soft: true });
+        group.add(awning);
+      }
+      if (cell.level >= 3 && front === 's' && cell.floors > 1) {
+        const balc = makeBalcony(0.34, 0.1, darkWoodMat, woodMat);
+        balc.position.set(x, y0 + floorH + 0.02, z + 0.56);
+        group.add(balc);
+      }
+
+      if (full.includes(front)) {
+        if (bayWindow) {
+          const bay = makeBayWindow(0.2, 0.24, 0.16, wallMat, winMat, darkWoodMat, coverMat);
+          placeSide(bay, front, 0.32, y0 + 0.2, x, z);
+        }
+        if (banner) {
+          const flag = makeBanner(coverMat, trimMat);
+          placeSide(flag, front, -0.36, y0 + 0.44, x, z);
+        }
+      }
+      if (turret && full.includes(front)) {
+        const tur = makeTurret(0.11, h + 0.3, wallMat, coverMat, winMat);
+        tur.position.set(
+          front === 'e' ? x + 0.62 : front === 'w' ? x - 0.62 : x + 0.42,
+          y0,
+          front === 's' ? z + 0.62 : front === 'n' ? z - 0.62 : z + 0.42,
+        );
+        group.add(tur);
+      }
+    }
+
+    const roofH = lvl >= 3 ? 0.42 : 0.34;
+    const roof = makeGableRoof(
+      alongX ? rw + 0.1 : rd + 0.1,
+      alongX ? rd + 0.1 : rw + 0.1,
+      roofH,
+      runRoofMat,
+      toonMat(winter ? '#d2dce0' : theme.trim),
+      runWallMat,
+    );
+    roof.position.set(rcx, y0 + h, rcz);
+    if (!alongX) roof.rotation.y = Math.PI / 2;
+    group.add(roof);
+
+    run.forEach((cell, ci) => {
+      if (ci % 2) return;
+      const x = cell.x - lead.x;
+      const z = cell.y - lead.y;
+      const chim = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.24, 0.1), stoneMat);
+      chim.position.set(
+        alongX ? x + 0.2 : rcx - rw * 0.22,
+        y0 + h + roofH * 0.45,
+        alongX ? rcz - rd * 0.22 : z + 0.2,
+      );
+      addInk(chim, { soft: true });
+      group.add(chim);
+      if ((cell.x + cell.y) % 2 === 0) {
+        const pots = makeChimneyPots(stoneMat);
+        pots.position.copy(chim.position);
+        pots.position.y += 0.13;
+        group.add(pots);
+      }
+      if (cell.level >= 2) {
+        const dormer = makeDormer(runWallMat, runRoofMat, winMat);
+        dormer.position.set(
+          alongX ? x : rcx + rw * 0.22,
+          y0 + h + 0.02,
+          alongX ? rcz + rd * 0.22 : z,
+        );
+        if (!alongX) dormer.rotation.y = Math.PI / 2;
+        group.add(dormer);
+      }
+    });
+    addSnowCap(snowGroup, y0 + h + roofH + 0.06, Math.max(rw, rd) * 1.16, Math.min(rw, rd) * 1.2);
+  }
+
+  const glowDisc = makeGlowDisc(Math.max(w, d) * 0.64);
+  glowDisc.position.y = 0.025;
+  group.add(glowDisc);
+  return { group, anim, snowCap: snowGroup, glowDisc };
+}
+
+export function makeMarketRow3D(cells, lead, winMat, seasonIdx) {
+  const group = new THREE.Group();
+  const anim = {};
+  let snowCap = null;
+  let glowDisc = null;
+  const winter = seasonIdx === 3;
+  const minX = Math.min(...cells.map((c) => c.x));
+  const maxX = Math.max(...cells.map((c) => c.x));
+  const minY = Math.min(...cells.map((c) => c.y));
+  const maxY = Math.max(...cells.map((c) => c.y));
+  const cx = (minX + maxX) * 0.5 - lead.x;
+  const cz = (minY + maxY) * 0.5 - lead.y;
+  const w = maxX - minX + 0.94;
+  const d = maxY - minY + 0.94;
+  const level = Math.max(...cells.map((c) => c.level));
+  const y0 = 0.04;
+  const occupied = new Set(cells.map((c) => `${c.x},${c.y}`));
+  const themeCell = cells.find((c) => c.type !== 'stall') || cells[0];
+  const theme = BLOCK_PALETTES[themeCell.palette % BLOCK_PALETTES.length];
+  const stallOnly = cells.every((c) => c.type === 'stall');
+
+  const stoneMat = patternMat(winter ? '#dad7ce' : '#d8cbb2', 'stone');
+  const woodMat = patternMat('#9c7c58', 'timber');
+  const darkWoodMat = patternMat('#6e553e', 'timber');
+  const goldMat = toonMat('#e2b84a');
+  const wallMat = patternMat(winter ? '#f2eee4' : theme.wall, 'plaster');
+  const roofMat = patternMat(winter ? '#d2dce0' : theme.roof, 'shingles');
+  const trimMat = toonMat(theme.trim);
+
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, y0, d + 0.04), stoneMat);
+  pad.position.set(cx, y0 * 0.5, cz);
+  pad.receiveShadow = true;
+  addInk(pad, { soft: true });
+  group.add(pad);
+
+  if (stallOnly) {
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, 0.22, 0.44), woodMat);
+    counter.position.set(cx, y0 + 0.11, cz + 0.05);
+    counter.castShadow = true;
+    addInk(counter, { soft: true });
+    group.add(counter);
+
+    for (const cell of cells) {
+      const x = cell.x - lead.x;
+      for (const px of [-0.36, 0.36]) {
+        for (const pz of [-0.14, 0.22]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.48, 0.045), darkWoodMat);
+          post.position.set(x + px, y0 + 0.24, cz + pz);
+          group.add(post);
+        }
+      }
+      for (let g = -1; g <= 1; g++) {
+        const goods = new THREE.Mesh(
+          new THREE.SphereGeometry(0.065, 6, 5),
+          toonMat(['#e2823c', '#7d9c53', '#e9c34a'][((cell.x + g + 9) % 3)]),
+        );
+        goods.position.set(x + g * 0.18, y0 + 0.25, cz + 0.06);
+        group.add(goods);
+      }
+    }
+
+    const stripeCols = ['#e8a84a', '#fbf5e7', '#d4535f', '#fbf5e7'];
+    const segW = w / (cells.length * 4);
+    for (let i = 0; i < cells.length * 4; i++) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(segW, 0.05, 0.54), toonMat(stripeCols[i % 4]));
+      strip.position.set(cx - w * 0.5 + segW * (i + 0.5), y0 + 0.51, cz + 0.04);
+      strip.rotation.x = 0.16;
+      strip.castShadow = true;
+      addInk(strip, { soft: true });
+      group.add(strip);
+    }
+    for (let i = 0; i < cells.length * 3; i++) {
+      const flag = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.09, 3), toonMat(i % 2 ? '#e9c34a' : '#d4535f'));
+      flag.rotation.x = Math.PI;
+      flag.position.set(cx - w * 0.5 + (i + 0.5) * (w / (cells.length * 3)), y0 + 0.43, cz + 0.28);
+      group.add(flag);
+    }
+  } else {
+    const byKey = new Map(cells.map((c) => [`${c.x},${c.y}`, c]));
+    const heightOfCell = (c) => {
+      const floors = c.floors || 1;
+      if (c.type === 'cafe') return 0.48 * floors;
+      if (c.type === 'shop') return (0.48 + Math.max(0, c.level - 1) * 0.12) * floors;
+      if (c.type === 'inn') return 0.36 + (c.level >= 3 ? 0.44 : 0.34);
+      return 0.34;
+    };
+    const runs = heightRuns(cells, heightOfCell);
+    const snowGroup = new THREE.Group();
+    group.add(snowGroup);
+    snowCap = snowGroup;
+
+    function putFront(mesh, side, off, y, x, z) {
+      if (side === 's') mesh.position.set(x + off, y, z + 0.505);
+      else if (side === 'n') {
+        mesh.position.set(x - off, y, z - 0.505);
+        mesh.rotation.y = Math.PI;
+      } else if (side === 'e') {
+        mesh.position.set(x + 0.505, y, z + off);
+        mesh.rotation.y = Math.PI / 2;
+      } else {
+        mesh.position.set(x - 0.505, y, z - off);
+        mesh.rotation.y = -Math.PI / 2;
+      }
+      group.add(mesh);
+    }
+
+    for (const run of runs) {
+      const h = heightOfCell(run[0]);
+      const lvl = Math.max(...run.map((c) => c.level));
+      const runMinX = Math.min(...run.map((c) => c.x));
+      const runMaxX = Math.max(...run.map((c) => c.x));
+      const runMinY = Math.min(...run.map((c) => c.y));
+      const runMaxY = Math.max(...run.map((c) => c.y));
+      const rcx = (runMinX + runMaxX) * 0.5 - lead.x;
+      const rcz = (runMinY + runMaxY) * 0.5 - lead.y;
+      const rw = runMaxX - runMinX + 0.94;
+      const rd = runMaxY - runMinY + 0.94;
+      const alongX = rw >= rd;
+      const runTheme = BLOCK_PALETTES[run[0].palette % BLOCK_PALETTES.length];
+      const runWallMat = patternMat(winter ? '#f2eee4' : runTheme.wall, 'plaster');
+      const runRoofMat = patternMat(winter ? '#d2dce0' : runTheme.roof, 'shingles');
+      const runTrimMat = toonMat(runTheme.trim);
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(rw, h, rd), runWallMat);
+      body.position.set(rcx, y0 + h * 0.5, rcz);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      addInk(body);
+      group.add(body);
+
+      for (const cell of run) {
+        const x = cell.x - lead.x;
+        const z = cell.y - lead.y;
+        const pal = BLOCK_PALETTES[cell.palette % BLOCK_PALETTES.length];
+        const cWall = patternMat(winter ? '#f2eee4' : pal.wall, 'plaster');
+        const cTrim = toonMat(pal.trim);
+        const cRoof = patternMat(winter ? '#d2dce0' : pal.roof, 'shingles');
+        const rand = rng32((cell.x * 73856093) ^ (cell.y * 19349663) ^ 0x201a7e);
+        const arched = rand() < 0.48;
+        const flowerBox = rand() < 0.5;
+        const bayDetail = rand() < 0.32 && cell.type !== 'stall';
+        const turretDetail = rand() < 0.22 && cell.type !== 'stall' && cell.floors > 1;
+        const bannerDetail = rand() < 0.24 && cell.level >= 2;
+        const sides = [
+          ['n', 0, -1], ['e', 1, 0], ['s', 0, 1], ['w', -1, 0],
+        ].map(([side, dx, dy]) => {
+          const next = byKey.get(`${cell.x + dx},${cell.y + dy}`);
+          const from = next ? heightOfCell(next) : 0;
+          return from + 0.001 < h ? { side, from } : null;
+        }).filter(Boolean);
+        if (!sides.length) continue;
+
+        for (const { side, from } of sides) {
+          const stripH = h - from;
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(0.98, stripH, 0.03), cWall);
+          putFront(panel, side, 0, y0 + (from + h) * 0.5, x, z);
+          if (from > 0 && stripH >= 0.3) {
+            const win = makeWindow(0.11, 0.12, winMat, darkWoodMat, null);
+            putFront(win, side, 0, y0 + from + stripH * 0.5, x, z);
+          }
+        }
+
+        const full = sides.filter((s) => s.from === 0).map((s) => s.side);
+        const front = full.includes('s') ? 's' : full.includes('e') ? 'e' : full.includes('w') ? 'w' : full.includes('n') ? 'n' : sides[0].side;
+        if (full.includes(front) && cell.type !== 'stall') {
+          for (const off of [-0.47, 0.47]) {
+            const seam = new THREE.Mesh(new THREE.BoxGeometry(0.018, h, 0.035), cTrim);
+            putFront(seam, front, off, y0 + h * 0.5, x, z);
+          }
+        }
+
+        if (cell.type === 'cafe') {
+          const floors = cell.floors || 1;
+          const win = arched
+            ? makeArchedWindow(0.3, 0.18, winMat, darkWoodMat, null)
+            : makeWindow(0.3, 0.16, winMat, darkWoodMat, null);
+          putFront(win, front, 0, y0 + 0.22, x, z);
+          if (flowerBox) {
+            const box = makeFlowerBox(woodMat, toonMat(pal.roof));
+            putFront(box, front, 0.22, y0 + 0.08, x, z);
+          }
+          const awning = makeAwning(0.62, 0.22, cRoof, cTrim);
+          putFront(awning, front, 0, y0 + 0.34, x, z + 0.04);
+          for (const off of [-0.18, 0.18]) {
+            const table = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.03, 6), woodMat);
+            putFront(table, front, off, y0 + 0.11, x, z + 0.1);
+          }
+          for (let f = 1; f < floors; f++) {
+            for (const off of [-0.22, 0.22]) {
+              const upper = arched
+                ? makeArchedWindow(0.16, 0.17, winMat, darkWoodMat, null)
+                : makeWindow(0.16, 0.15, winMat, darkWoodMat, null);
+              putFront(upper, front, off, y0 + f * 0.48 + 0.24, x, z);
+            }
+          }
+        } else if (cell.type === 'shop') {
+          const floors = cell.floors || 1;
+          const door = arched
+            ? makeArchedWindow(0.16, 0.28, darkWoodMat, cTrim, null)
+            : new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.28, 0.04), darkWoodMat);
+          putFront(door, front, -0.18, y0 + 0.14, x, z);
+          const bay = arched
+            ? makeArchedWindow(0.26, 0.2, winMat, darkWoodMat, null)
+            : makeWindow(0.26, 0.18, winMat, darkWoodMat, null);
+          putFront(bay, front, 0.16, y0 + 0.2, x, z);
+          if (flowerBox) {
+            const box = makeFlowerBox(woodMat, toonMat(pal.roof));
+            putFront(box, front, 0.16, y0 + 0.07, x, z);
+          }
+          const awning = makeAwning(0.58, 0.2, cRoof, cTrim);
+          putFront(awning, front, 0, y0 + 0.4, x, z + 0.03);
+          const sign = makeSign(cRoof, goldMat);
+          putFront(sign, front, 0, y0 + 0.52, x, z);
+          for (let f = 1; f < floors; f++) {
+            for (const off of [-0.22, 0.22]) {
+              const upper = arched
+                ? makeArchedWindow(0.16, 0.17, winMat, darkWoodMat, null)
+                : makeWindow(0.16, 0.15, winMat, darkWoodMat, null);
+              putFront(upper, front, off, y0 + f * (h / floors) + 0.2, x, z);
+            }
+          }
+        } else if (cell.type === 'inn') {
+          const h2 = cell.level >= 3 ? 0.44 : 0.34;
+          const door = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.04), darkWoodMat);
+          putFront(door, front, 0, y0 + 0.12, x, z);
+          for (const off of [-0.2, 0.2]) {
+            const wTop = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.04), winMat);
+            putFront(wTop, front, off, y0 + 0.36 + h2 * 0.5, x, z);
+          }
+          for (const off of [-0.34, 0.34]) {
+            const beam = new THREE.Mesh(new THREE.BoxGeometry(0.04, h2, 0.045), darkWoodMat);
+            putFront(beam, front, off, y0 + 0.36 + h2 * 0.5, x, z);
+          }
+          const hangSign = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.14), goldMat);
+          putFront(hangSign, front, 0.34, y0 + 0.34, x, z);
+        } else {
+          const counter = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.22, 0.44), woodMat);
+          putFront(counter, front, 0, y0 + 0.11, x, z + 0.04);
+          for (let g = -1; g <= 1; g++) {
+            const goods = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 5), toonMat(['#e2823c', '#7d9c53', '#e9c34a'][g + 1]));
+            putFront(goods, front, g * 0.18, y0 + 0.25, x, z + 0.04);
+          }
+          const awning = makeAwning(0.9, 0.24, cRoof, cTrim);
+          putFront(awning, front, 0, y0 + 0.5, x, z + 0.04);
+        }
+
+        if (full.includes(front) && cell.type !== 'stall') {
+          if (bayDetail) {
+            const bay = makeBayWindow(0.2, 0.24, 0.16, cWall, winMat, darkWoodMat, cRoof);
+            putFront(bay, front, -0.32, y0 + 0.2, x, z);
+          }
+          if (bannerDetail) {
+            const flag = makeBanner(cRoof, cTrim);
+            putFront(flag, front, 0.38, y0 + 0.46, x, z);
+          }
+        }
+        if (turretDetail && full.includes(front)) {
+          const tur = makeTurret(0.1, h + 0.26, cWall, cRoof, winMat);
+          tur.position.set(
+            front === 'e' ? x + 0.62 : front === 'w' ? x - 0.62 : x + 0.42,
+            y0,
+            front === 's' ? z + 0.62 : front === 'n' ? z - 0.62 : z + 0.42,
+          );
+          group.add(tur);
+        }
+      }
+
+      const roofH = lvl >= 3 ? 0.38 : 0.3;
+      const roof = makeGableRoof(
+        alongX ? rw + 0.08 : rd + 0.08,
+        alongX ? rd + 0.08 : rw + 0.08,
+        roofH,
+        runRoofMat,
+        runTrimMat,
+        runWallMat,
+      );
+      roof.position.set(rcx, y0 + h, rcz);
+      if (!alongX) roof.rotation.y = Math.PI / 2;
+      group.add(roof);
+
+      run.forEach((cell, ci) => {
+        if (ci % 2 || cell.type === 'stall') return;
+        const x = cell.x - lead.x;
+        const z = cell.y - lead.y;
+        const chim = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.1), stoneMat);
+        chim.position.set(alongX ? x + 0.2 : rcx - rw * 0.22, y0 + h + roofH * 0.45, alongX ? rcz - rd * 0.22 : z + 0.2);
+        addInk(chim, { soft: true });
+        group.add(chim);
+        if ((cell.x + cell.y) % 2 === 0) {
+          const pots = makeChimneyPots(stoneMat);
+          pots.position.copy(chim.position);
+          pots.position.y += 0.11;
+          group.add(pots);
+        }
+        if (cell.level >= 2) {
+          const dormer = makeDormer(runWallMat, runRoofMat, winMat);
+          dormer.position.set(alongX ? x : rcx + rw * 0.22, y0 + h + 0.02, alongX ? rcz + rd * 0.22 : z);
+          if (!alongX) dormer.rotation.y = Math.PI / 2;
+          group.add(dormer);
+        }
+      });
+      addSnowCap(snowGroup, y0 + h + roofH + 0.06, Math.max(rw, rd) * 1.1, Math.min(rw, rd) * 1.15);
+    }
+  }
+
+  glowDisc = makeGlowDisc(Math.max(w, d) * 0.64);
+  glowDisc.position.y = 0.025;
+  group.add(glowDisc);
   return { group, anim, snowCap, glowDisc };
 }
 

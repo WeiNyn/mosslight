@@ -1,11 +1,24 @@
 import * as THREE from '../vendor/three.module.min.js';
 
+const INK = new THREE.LineBasicMaterial({ color: 0x4b443b, transparent: true, opacity: 0.68 });
+const INK_SOFT = new THREE.LineBasicMaterial({ color: 0x4b443b, transparent: true, opacity: 0.42 });
+const SHINGLE_INK = new THREE.LineBasicMaterial({ color: 0x5c5146, transparent: true, opacity: 0.2 });
+
+function ink(mesh, soft = false) {
+  const lines = new THREE.LineSegments(
+    new THREE.EdgesGeometry(mesh.geometry, soft ? 30 : 20),
+    soft ? INK_SOFT : INK,
+  );
+  mesh.add(lines);
+  return mesh;
+}
+
 function mesh(geometry, material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geometry, material);
   m.position.set(x, y, z);
   m.castShadow = true;
   m.receiveShadow = true;
-  return m;
+  return ink(m);
 }
 
 export function quad(a, b, c, d, material) {
@@ -29,15 +42,33 @@ export function makeGableRoof(w, d, h, roofMat, trimMat, gableMat = roofMat) {
   const g = new THREE.Group();
   const hw = w * 0.5;
   const hd = d * 0.5;
-  g.add(quad([-hw, h, 0], [hw, h, 0], [hw, 0, hd], [-hw, 0, hd], roofMat));
-  g.add(quad([hw, h, 0], [-hw, h, 0], [-hw, 0, -hd], [hw, 0, -hd], roofMat));
+  g.add(quad([-hw, 0, hd], [hw, 0, hd], [hw, h, 0], [-hw, h, 0], roofMat));
+  g.add(quad([hw, 0, -hd], [-hw, 0, -hd], [-hw, h, 0], [hw, h, 0], roofMat));
   g.add(tri([hw, h, 0], [hw, 0, hd], [hw, 0, -hd], gableMat));
   g.add(tri([-hw, h, 0], [-hw, 0, -hd], [-hw, 0, hd], gableMat));
   for (const z of [-hd, hd]) {
-    const eave = mesh(new THREE.BoxGeometry(w + 0.12, 0.045, 0.055), trimMat, 0, 0.02, z);
+    const eave = mesh(new THREE.BoxGeometry(w + 0.08, 0.035, 0.04), trimMat, 0, 0.02, z);
     g.add(eave);
   }
-  g.add(mesh(new THREE.BoxGeometry(w + 0.1, 0.05, 0.07), trimMat, 0, h + 0.01, 0));
+  g.add(mesh(new THREE.BoxGeometry(w + 0.06, 0.04, 0.05), trimMat, 0, h + 0.01, 0));
+
+  const shingle = [];
+  const rows = 3;
+  for (let i = 0; i < rows; i++) {
+    const t = (i + 1) / (rows + 1);
+    const prev = i === 0 ? 0 : i / (rows + 1);
+    const z = hd * t;
+    const y = h * (1 - t);
+    shingle.push(-hw, y, z, hw, y, z, -hw, y, -z, hw, y, -z);
+    const step = 0.38;
+    for (let x = -hw + (i % 2) * step * 0.5; x < hw; x += step) {
+      shingle.push(x, h * (1 - prev), hd * prev, x, y, z);
+      shingle.push(x, h * (1 - prev), -hd * prev, x, y, -z);
+    }
+  }
+  const shingleGeom = new THREE.BufferGeometry();
+  shingleGeom.setAttribute('position', new THREE.Float32BufferAttribute(shingle, 3));
+  g.add(new THREE.LineSegments(shingleGeom, SHINGLE_INK));
   return g;
 }
 
@@ -60,6 +91,135 @@ export function makeWindow(w, h, winMat, frameMat, shutterMat) {
   if (shutterMat) {
     g.add(mesh(new THREE.BoxGeometry(w * 0.28, h + 0.05, 0.025), shutterMat, -w * 0.66, 0, 0.015));
     g.add(mesh(new THREE.BoxGeometry(w * 0.28, h + 0.05, 0.025), shutterMat, w * 0.66, 0, 0.015));
+  }
+  return g;
+}
+
+function archShape(w, h) {
+  const r = w * 0.5;
+  const y = h * 0.5 - r;
+  const shape = new THREE.Shape();
+  shape.moveTo(-r, -h * 0.5);
+  shape.lineTo(r, -h * 0.5);
+  shape.lineTo(r, y);
+  shape.absarc(0, y, r, 0, Math.PI, false);
+  shape.lineTo(-r, -h * 0.5);
+  return shape;
+}
+
+export function makeArchedWindow(w, h, winMat, frameMat, shutterMat) {
+  const g = new THREE.Group();
+  const frameGeom = new THREE.ExtrudeGeometry(archShape(w + 0.06, h + 0.06), { depth: 0.02, bevelEnabled: false });
+  const glassGeom = new THREE.ExtrudeGeometry(archShape(w, h), { depth: 0.03, bevelEnabled: false });
+  frameGeom.translate(0, 0, -0.01);
+  glassGeom.translate(0, 0, 0.01);
+  g.add(mesh(frameGeom, frameMat), mesh(glassGeom, winMat));
+  g.add(mesh(new THREE.BoxGeometry(0.012, h - w * 0.4, 0.02), frameMat, 0, -w * 0.1, 0.04));
+  g.add(mesh(new THREE.BoxGeometry(w, 0.012, 0.02), frameMat, 0, -h * 0.12, 0.04));
+  if (shutterMat) {
+    for (const side of [-1, 1]) {
+      g.add(mesh(new THREE.BoxGeometry(w * 0.26, h * 0.82, 0.025), shutterMat, side * w * 0.68, -h * 0.04, 0.01));
+    }
+  }
+  return g;
+}
+
+export function makeBayWindow(w, h, d, wallMat, winMat, frameMat, roofMat) {
+  const g = new THREE.Group();
+  const bay = mesh(new THREE.CylinderGeometry(w * 0.5, w * 0.5, d, 8, 1, false, 0, Math.PI), wallMat);
+  bay.rotation.x = Math.PI / 2;
+  g.add(bay);
+  const win = makeArchedWindow(w * 0.68, h * 0.72, winMat, frameMat, null);
+  win.position.z = d * 0.52;
+  g.add(win);
+  const cap = mesh(new THREE.CylinderGeometry(w * 0.62, w * 0.62, d * 0.55, 8, 1, false, 0, Math.PI), roofMat);
+  cap.rotation.x = Math.PI / 2;
+  cap.position.y = h * 0.5;
+  g.add(cap);
+  return g;
+}
+
+export function makeTurret(r, h, wallMat, roofMat, winMat) {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(r, r * 1.05, h, 8), wallMat, 0, h * 0.5, 0));
+  g.add(mesh(new THREE.ConeGeometry(r * 1.22, h * 0.55, 8), roofMat, 0, h + h * 0.27, 0));
+  g.add(mesh(new THREE.BoxGeometry(r * 0.34, h * 0.32, 0.03), winMat, 0, h * 0.62, r + 0.01));
+  return g;
+}
+
+export function makeChimneyPots(material) {
+  const g = new THREE.Group();
+  for (const x of [-0.045, 0.045]) {
+    g.add(mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.08, 6), material, x, 0.04, 0));
+  }
+  return g;
+}
+
+export function makeBanner(clothMat, poleMat) {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.3, 5), poleMat, 0, 0.15, 0));
+  const cloth = mesh(new THREE.BoxGeometry(0.11, 0.16, 0.012), clothMat, 0.07, 0.2, 0);
+  cloth.rotation.z = -0.05;
+  g.add(cloth);
+  return g;
+}
+
+export function makeRoseWindow(r, frameMat, glassMat) {
+  const g = new THREE.Group();
+  const glass = mesh(new THREE.CircleGeometry(r * 0.94, 12), glassMat);
+  glass.position.z = -0.006;
+  g.add(glass);
+  g.add(mesh(new THREE.TorusGeometry(r, 0.018, 4, 12), frameMat));
+  for (let i = 0; i < 4; i++) {
+    const spoke = mesh(new THREE.BoxGeometry(0.012, r * 1.7, 0.012), frameMat, 0, 0, 0.012);
+    spoke.rotation.z = (i / 4) * Math.PI;
+    g.add(spoke);
+  }
+  g.add(mesh(new THREE.CircleGeometry(r * 0.16, 8), frameMat, 0, 0, 0.018));
+  return g;
+}
+
+export function makeCross(size, material) {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.BoxGeometry(size * 0.24, size, size * 0.16), material));
+  g.add(mesh(new THREE.BoxGeometry(size * 0.78, size * 0.22, size * 0.16), material, 0, size * 0.18, 0));
+  return g;
+}
+
+export function makeClockFace(r, faceMat, handMat) {
+  const g = new THREE.Group();
+  const face = mesh(new THREE.CylinderGeometry(r, r, 0.025, 12), faceMat);
+  face.rotation.x = Math.PI / 2;
+  g.add(face);
+  for (let i = 0; i < 4; i++) {
+    const mark = mesh(new THREE.BoxGeometry(0.012, r * 0.18, 0.01), handMat, 0, r * 0.68, 0.018);
+    mark.rotation.z = (i / 4) * Math.PI * 2;
+    g.add(mark);
+  }
+  const hour = mesh(new THREE.BoxGeometry(0.014, r * 0.42, 0.012), handMat, 0, r * 0.18, 0.024);
+  hour.rotation.z = -0.6;
+  const minute = mesh(new THREE.BoxGeometry(0.01, r * 0.62, 0.012), handMat, 0, r * 0.28, 0.026);
+  minute.rotation.z = 1.1;
+  g.add(hour, minute, mesh(new THREE.SphereGeometry(0.016, 6, 5), handMat, 0, 0, 0.03));
+  return g;
+}
+
+export function makeLadder(w, h, material) {
+  const g = new THREE.Group();
+  for (const x of [-w * 0.5, w * 0.5]) {
+    g.add(mesh(new THREE.BoxGeometry(0.018, h, 0.02), material, x, h * 0.5, 0));
+  }
+  for (let y = 0.08; y < h; y += 0.09) {
+    g.add(mesh(new THREE.BoxGeometry(w, 0.014, 0.018), material, 0, y, 0));
+  }
+  return g;
+}
+
+export function makeFlowerBox(woodMat, flowerMat) {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.BoxGeometry(0.2, 0.045, 0.07), woodMat));
+  for (const x of [-0.065, 0, 0.065]) {
+    g.add(mesh(new THREE.DodecahedronGeometry(0.032, 0), flowerMat, x, 0.05, 0));
   }
   return g;
 }

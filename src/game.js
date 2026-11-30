@@ -7,6 +7,7 @@ import {
   SLOTS, BUILDINGS, BUILDING_MAX_LEVEL, TOWN_BUILDINGS, townUpgradeCost,
   SETTLEMENT_TIERS, COMBOS, DECORS, FEED_COST, FEED_DURATION_MS,
   PRESETS, LETTERS, upgradeCost, tileHeight, slotHeight,
+  BLUEPRINTS, BLUEPRINT_STEP_MS, EVENTS,
 } from './content.js';
 
 const SAVE_KEY = 'chill-farm-save-v8';
@@ -15,6 +16,10 @@ const OLD_SAVE_KEYS = ['chill-farm-save-v7', 'chill-farm-save-v6', 'chill-farm-s
 export function gridOf(state) {
   const n = state && Number(state.gridSize);
   return GRID_SIZES.includes(n) ? n : GRID_DEFAULT;
+}
+
+function townMaxFloors(type) {
+  return Math.max(1, Math.min(MAX_FLOORS, TOWN_BUILDINGS[type]?.maxFloors || MAX_FLOORS));
 }
 
 export function newTile(x = 0, y = 0, gridSize = GRID_DEFAULT, tilled = false) {
@@ -43,6 +48,19 @@ export function createState() {
     t.crop = { key, growth, plantedAt: Date.now(), rnd: (x * 7919 + y * 104729) | 0 };
     t.water = 1;
     t.tilled = true;
+  }
+  const starterDecors = [
+    [0, 2, 'path'], [1, 2, 'path'], [1, 3, 'path'], [2, 3, 'path'],
+    [2, 4, 'path'], [3, 4, 'path'], [3, 5, 'path'],
+    [0, 3, 'flowerbed'], [1, 4, 'flowerbed'], [4, 4, 'flowerbed'],
+    [0, 4, 'hedge'], [0, 5, 'bench'], [1, 5, 'haystack'],
+    [0, 0, 'tree'], [1, 0, 'tree'], [0, 6, 'pine'],
+    [7, 0, 'lantern'], [8, 0, 'boulder'], [8, 7, 'path'], [9, 7, 'path'],
+  ];
+  for (const [x, y, key] of starterDecors) {
+    const t = tiles[y * N + x];
+    t.decor = key;
+    t.tilled = false;
   }
   return {
     v: 8,
@@ -81,9 +99,12 @@ export function createState() {
       autoRefill: false,
     },
     dynamicEvent: null,
+    lastEventResult: null,
     hazardsEnabled: true,
     lastEventClock: 0,
     autoFeedTimer: 0,
+    buildScript: null,
+    buildEventSeq: 0,
   };
 }
 
@@ -490,7 +511,7 @@ export function townContext(state, x, y) {
   let marketMask = 0;
   const joinable = ['cottage', 'block', 'stall', 'cafe', 'shop', 'inn'];
   const marketTypes = ['stall', 'cafe', 'shop', 'inn'];
-  const floors = Math.max(1, Math.min(MAX_FLOORS, b.floors || 1));
+  const floors = Math.max(1, Math.min(townMaxFloors(b.type), b.floors || 1));
   const isStackable = STACKABLE_TOWN_TYPES.includes(b.type);
   const dirs = [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]];
   for (const [dx, dy, bit] of dirs) {
@@ -546,6 +567,73 @@ export function townContext(state, x, y) {
   };
 }
 
+const ROW_HOUSE_TYPES = ['cottage', 'block'];
+const MARKET_ROW_TYPES = ['stall', 'cafe', 'shop', 'inn'];
+const LANDMARK_TYPES = ['chapel', 'church', 'tower', 'townhall'];
+
+function joinedClusters(state, kinds, kind, sameType = false) {
+  const N = gridOf(state);
+  const seen = new Set();
+  const out = [];
+  const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      if (seen.has(i)) continue;
+      const t = tileAt(state, x, y);
+      if (!t?.building || !kinds.includes(t.building.type)) continue;
+      const h = tileElev(state, x, y);
+      const type = t.building.type;
+      const queue = [{ x, y }];
+      seen.add(i);
+      for (let q = 0; q < queue.length; q++) {
+        const c = queue[q];
+        for (const [dx, dy] of dirs) {
+          const nx = c.x + dx;
+          const ny = c.y + dy;
+          const ni = ny * N + nx;
+          if (nx < 0 || ny < 0 || nx >= N || ny >= N || seen.has(ni)) continue;
+          const nt = tileAt(state, nx, ny);
+          if (!nt?.building || !kinds.includes(nt.building.type)) continue;
+          if (sameType && nt.building.type !== type) continue;
+          if (tileElev(state, nx, ny) !== h) continue;
+          seen.add(ni);
+          queue.push({ x: nx, y: ny });
+        }
+      }
+      if (queue.length < 2) continue;
+      const cells = queue.map((c) => {
+        const b = tileAt(state, c.x, c.y).building;
+        return {
+          x: c.x,
+          y: c.y,
+          type: b.type,
+          level: b.level || 1,
+          floors: Math.max(1, Math.min(townMaxFloors(b.type), b.floors || 1)),
+          palette: Number.isInteger(b.palette) ? b.palette : (c.x * 3 + c.y * 5) % 6,
+          damaged: Boolean(b.damaged),
+        };
+      }).sort((a, b) => a.y - b.y || a.x - b.x);
+      const lead = cells[0];
+      const sig = cells.map((c) => `${c.x},${c.y}:${c.type}:${c.level}:${c.floors}:${c.palette}:${c.damaged ? 1 : 0}`).join('|');
+      out.push({ kind, id: `${kind}:${lead.y * N + lead.x}:${sig}`, lead, cells, h });
+    }
+  }
+  return out;
+}
+
+export function rowHouseClusters(state) {
+  return joinedClusters(state, ROW_HOUSE_TYPES, 'row');
+}
+
+export function marketRowClusters(state) {
+  return joinedClusters(state, MARKET_ROW_TYPES, 'market');
+}
+
+export function landmarkClusters(state) {
+  return joinedClusters(state, LANDMARK_TYPES, 'landmark', true);
+}
+
 export function adjacentDecorCount(state, x, y, decorKey) {
   let c = 0;
   for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
@@ -571,6 +659,58 @@ export function eventOf(state) {
   const d = state.day;
   if (d > 1 && d % 7 === 0) return 'festival';
   if (d > 1 && d % 6 === 0) return 'market';
+  return null;
+}
+
+export function dynamicEventInfo(state) {
+  const ev = state.dynamicEvent;
+  if (!ev || state.clock >= ev.endsAt) return null;
+  const def = EVENTS[ev.type];
+  if (!def) return null;
+  const challenge = def.kind === 'challenge';
+  return {
+    type: ev.type,
+    name: def.name,
+    desc: def.desc,
+    kind: def.kind || 'event',
+    remainingMs: Math.max(0, ev.endsAt - state.clock),
+    urgent: challenge && ev.endsAt - state.clock <= 15000,
+    progress: challenge ? Math.min(def.goal, ev.progress || 0) : null,
+    goal: challenge ? def.goal : null,
+    crop: ev.crop || null,
+    cropName: ev.crop ? CROPS[ev.crop]?.name : null,
+    reward: def.reward || 0,
+    penalty: def.penalty || 0,
+  };
+}
+
+function settleChallenge(state, success) {
+  const ev = state.dynamicEvent;
+  const def = ev && EVENTS[ev.type];
+  if (!def || def.kind !== 'challenge') return null;
+  const amount = success ? def.reward : def.penalty;
+  if (!state.sandbox) state.coins = Math.max(0, state.coins + (success ? amount : -amount));
+  state.lastEventResult = {
+    type: ev.type,
+    success,
+    amount,
+    crop: ev.crop || null,
+    x: ev.x,
+    y: ev.y,
+    at: state.clock,
+  };
+  state.dynamicEvent = null;
+  state.lastEventClock = state.clock;
+  return state.lastEventResult;
+}
+
+export function recordEventHarvest(state, key) {
+  const ev = state.dynamicEvent;
+  const def = ev && EVENTS[ev.type];
+  if (!ev || state.clock >= ev.endsAt || !def || def.kind !== 'challenge') return null;
+  if (ev.crop && ev.crop !== key) return null;
+  ev.progress = Math.min(def.goal, (ev.progress || 0) + 1);
+  if (ev.progress >= def.goal) return settleChallenge(state, true);
   return null;
 }
 
@@ -690,7 +830,7 @@ export function dailyIncome(state) {
     if (!t?.building) continue;
     const def = TOWN_BUILDINGS[t.building.type];
     if (!def || !def.income) continue;
-    const floors = Math.max(1, Math.min(MAX_FLOORS, t.building.floors || 1));
+    const floors = Math.max(1, Math.min(townMaxFloors(t.building.type), t.building.floors || 1));
     const dmg = t.building.damaged ? 0.5 : 1;
     let amt = Math.round(def.income * floors * levelMult(t.building.level) * dmg);
     const ctx = townContext(state, i % N, Math.floor(i / N));
@@ -734,7 +874,8 @@ export function triggerDynamicEvent(state, forcedType = null) {
 
   let type = forcedType;
   if (!type) {
-    const pool = ['party'];
+    const pool = ['party', 'harvest_rush'];
+    if (state.tiles.some((t) => t.crop)) pool.push('market_order');
     if (hasChurch || hasCelebrationSpot) pool.push('wedding');
     if (state.hazardsEnabled !== false) {
       pool.push('storm');
@@ -779,6 +920,27 @@ export function triggerDynamicEvent(state, forcedType = null) {
       x: anchor.x,
       y: anchor.y,
       slot: -1,
+    };
+    return state.dynamicEvent;
+  }
+  if (type === 'harvest_rush' || type === 'market_order') {
+    const def = EVENTS[type];
+    const readyCrops = state.tiles
+      .filter((t) => t.crop && t.crop.growth >= 0.75)
+      .map((t) => t.crop.key);
+    const crop = type === 'market_order'
+      ? (readyCrops.length ? readyCrops[Math.floor(Math.random() * readyCrops.length)] : 'carrot')
+      : null;
+    const anchor = findTileOf(['stall', 'cafe', 'shop', 'fountain']);
+    state.dynamicEvent = {
+      type,
+      startedAt: state.clock,
+      endsAt: state.clock + def.duration,
+      x: anchor.x,
+      y: anchor.y,
+      slot: -1,
+      crop,
+      progress: 0,
     };
     return state.dynamicEvent;
   }
@@ -848,6 +1010,8 @@ export function advance(state, dtMs) {
     state.coins += state.lastIncome;
   }
 
+  advanceBuildScript(state, effDt);
+
   // Dynamic event lifecycle (weddings, parties, storms, fires)
   if (state.dynamicEvent) {
     const ev = state.dynamicEvent;
@@ -864,12 +1028,16 @@ export function advance(state, dtMs) {
       }
     }
     if (state.clock >= ev.endsAt) {
-      if (ev.type === 'fire' && state.hazardsEnabled !== false && !state.sandbox) {
-        const b = ev.slot >= 0 ? state.buildings?.[ev.slot] : tileAt(state, ev.x, ev.y)?.building;
-        if (b) b.damaged = true;
+      if (EVENTS[ev.type]?.kind === 'challenge') {
+        settleChallenge(state, false);
+      } else {
+        if (ev.type === 'fire' && state.hazardsEnabled !== false && !state.sandbox) {
+          const b = ev.slot >= 0 ? state.buildings?.[ev.slot] : tileAt(state, ev.x, ev.y)?.building;
+          if (b) b.damaged = true;
+        }
+        state.dynamicEvent = null;
+        state.lastEventClock = state.clock;
       }
-      state.dynamicEvent = null;
-      state.lastEventClock = state.clock;
     }
   } else if (effDt > 0 && state.clock - (state.lastEventClock || 0) > 95000) {
     state.lastEventClock = state.clock;
@@ -968,7 +1136,7 @@ export function greetAnimal(state, species) {
 function investedTileBuilding(b) {
   const def = TOWN_BUILDINGS[b.type];
   const lvl = b.level || 1;
-  const floors = Math.max(1, Math.min(MAX_FLOORS, b.floors || 1));
+  const floors = Math.max(1, Math.min(townMaxFloors(b.type), b.floors || 1));
   let invested = def ? def.cost : 0;
   if (lvl >= 2) invested += townUpgradeCost(b.type, 1);
   if (lvl >= 3) invested += townUpgradeCost(b.type, 2);
@@ -1064,7 +1232,8 @@ export function autoHarvestAt(state, x, y) {
   tile.fert = Math.max(MIN_FERT, tile.fert - HARVEST_FERT_COST);
   state.coins += coins;
   state.harvested += 1;
-  return { kind: 'auto-harvest', key: crop.key, coins, yield: yieldN, x, y };
+  const eventResult = recordEventHarvest(state, crop.key);
+  return { kind: 'auto-harvest', key: crop.key, coins, yield: yieldN, x, y, eventResult };
 }
 
 export function upgradeTileBuilding(state, x, y) {
@@ -1269,7 +1438,8 @@ export function tapTile(state, x, y) {
       tile.fert = Math.max(MIN_FERT, tile.fert - HARVEST_FERT_COST);
       state.coins += coins;
       state.harvested += 1;
-      return { kind: 'harvest', key: crop.key, coins, yield: yieldN, fert: tile.fert };
+      const eventResult = recordEventHarvest(state, crop.key);
+      return { kind: 'harvest', key: crop.key, coins, yield: yieldN, fert: tile.fert, eventResult };
     }
     if (tile.water > 0.9) return { kind: 'wet', key: crop.key };
     const extra = soak(state, x, y);
@@ -1538,6 +1708,7 @@ export function applyPreset(state, presetId) {
   state.coins = Math.max(state.coins, 250);
   state.tool = 'seed';
   state.dynamicEvent = null;
+  state.buildScript = null;
   if (presetId === 'island') {
     state.seedStorage = {
       seeds: { carrot: 6, wheat: 6, berry: 4, pumpkin: 3, sun: 3 },
@@ -1549,6 +1720,304 @@ export function applyPreset(state, presetId) {
   }
   evaluateDiscoveries(state);
   return true;
+}
+
+function blueprintPos(state, step) {
+  const N = gridOf(state);
+  const c = Math.floor(N / 2);
+  const x = c + (Number(step.dx) || 0);
+  const y = c + (Number(step.dy) || 0);
+  if (x < 0 || y < 0 || x >= N || y >= N) return null;
+  return { x, y };
+}
+
+function logBuildEvent(state, text, at = null) {
+  const script = state.buildScript;
+  if (!script) return;
+  state.buildEventSeq = (state.buildEventSeq || 0) + 1;
+  script.log.push({ id: state.buildEventSeq, text, ...(at || {}) });
+  if (script.log.length > 8) script.log.shift();
+}
+
+function finishBlueprintStep(state, res, name, at, phase) {
+  const kind = String(res?.kind || 'none');
+  const prefix = phase ? `[${phase}] ` : '';
+  if (kind.startsWith('poor-') || kind === 'poor') {
+    return { wait: true };
+  }
+  if (['town-build', 'decor', 'stack', 'plant', 'water', 'wet', 'build', 'upgrade'].includes(kind)) {
+    logBuildEvent(state, `${prefix}${name} built.`, at);
+    return { done: true };
+  }
+  if (kind === 'same-decor') {
+    logBuildEvent(state, `${prefix}${name} already laid — skipped.`, at);
+    return { done: true };
+  }
+  logBuildEvent(state, `${prefix}${name} skipped: spot in use.`, at);
+  return { done: true };
+}
+
+function clearSite(state, pos) {
+  const t = tileAt(state, pos.x, pos.y);
+  if (!t || (!t.crop && !t.decor)) return;
+  const oldTool = state.tool;
+  state.tool = 'clear';
+  tapTile(state, pos.x, pos.y);
+  state.tool = oldTool;
+}
+
+function shapeTo(state, pos, target, phase) {
+  let guard = 0;
+  while (tileElev(state, pos.x, pos.y) !== target && guard <= MAX_HEIGHT) {
+    const h = tileElev(state, pos.x, pos.y);
+    state.tool = target > h ? 'raise' : 'lower';
+    const res = tapTile(state, pos.x, pos.y);
+    if (res.kind.startsWith('poor-')) return { wait: true };
+    if (res.kind !== 'sculpt') break;
+    guard += 1;
+  }
+  logBuildEvent(state, `[${phase}] Terrace shaped to ${target}.`, pos);
+  return { done: true };
+}
+
+function upgradeTo(state, pos, target, phase) {
+  let guard = 0;
+  while (guard < BUILDING_MAX_LEVEL) {
+    const b = tileAt(state, pos.x, pos.y)?.building;
+    if (!b || (b.level || 1) >= target) break;
+    const res = upgradeTileBuilding(state, pos.x, pos.y);
+    if (res.kind.startsWith('poor-')) return { wait: true };
+    if (res.kind !== 'upgrade') break;
+    guard += 1;
+  }
+  logBuildEvent(state, `[${phase}] Building upgraded.`, pos);
+  return { done: true };
+}
+
+function stackTo(state, pos, target, phase) {
+  let guard = 0;
+  while (guard < MAX_FLOORS) {
+    const b = tileAt(state, pos.x, pos.y)?.building;
+    if (!b || (b.floors || 1) >= target) break;
+    const res = stackTileBuilding(state, pos.x, pos.y);
+    if (res.kind.startsWith('poor-')) return { wait: true };
+    if (res.kind !== 'stack') break;
+    guard += 1;
+  }
+  logBuildEvent(state, `[${phase}] Floors stacked.`, pos);
+  return { done: true };
+}
+
+function slotTo(state, step) {
+  const phase = step.phase || 'Ring';
+  if (!Number.isInteger(step.slot) || step.slot < 0 || step.slot >= SLOTS.length || !BUILDINGS[step.key]) {
+    return { done: true };
+  }
+  const existing = state.buildings[step.slot];
+  if (!existing) {
+    state.tool = `build:${step.key}`;
+    const res = tapSlot(state, step.slot);
+    if (res.kind.startsWith('poor-')) return { wait: true };
+    if (res.kind !== 'build') {
+      logBuildEvent(state, `[${phase}] Ring slot skipped: spot in use.`, { slot: step.slot });
+      return { done: true };
+    }
+  } else if (existing.type !== step.key) {
+    logBuildEvent(state, `[${phase}] Ring slot skipped: ${BUILDINGS[existing.type]?.name || 'occupied'}.`, { slot: step.slot });
+    return { done: true };
+  }
+  const target = Math.max(1, Math.min(BUILDING_MAX_LEVEL, Number(step.level) || 1));
+  let guard = 0;
+  while (guard < BUILDING_MAX_LEVEL && (state.buildings[step.slot]?.level || 1) < target) {
+    const res = upgradeBuilding(state, step.slot);
+    if (res.kind.startsWith('poor-')) return { wait: true };
+    if (res.kind !== 'upgrade') break;
+    guard += 1;
+  }
+  logBuildEvent(state, `[${phase}] ${BUILDINGS[step.key].name} ready at Lv ${state.buildings[step.slot]?.level || 1}.`, { slot: step.slot });
+  return { done: true };
+}
+
+function applyBlueprintStep(state, step) {
+  const oldTool = state.tool;
+  const oldSeed = state.seed;
+  const phase = step.phase || 'Building';
+  try {
+    if (step.kind === 'slot') return slotTo(state, step);
+
+    const pos = blueprintPos(state, step);
+    if (!pos) {
+      logBuildEvent(state, `[${phase}] Blueprint step fell outside the island — skipped.`);
+      return { done: true };
+    }
+    if (step.kind === 'height' && Number.isInteger(step.h)) {
+      return shapeTo(state, pos, Math.max(0, Math.min(MAX_HEIGHT, step.h)), phase);
+    }
+    if (step.kind === 'town' && TOWN_BUILDINGS[step.key]) {
+      const def = TOWN_BUILDINGS[step.key];
+      clearSite(state, pos);
+      const existing = tileAt(state, pos.x, pos.y)?.building;
+      if (!existing) {
+        state.tool = `town:${step.key}`;
+        const res = tapTile(state, pos.x, pos.y);
+        if (res.kind.startsWith('poor-')) return { wait: true };
+        if (res.kind !== 'town-build') return finishBlueprintStep(state, res, def.name, pos, phase);
+      } else if (existing.type !== step.key) {
+        logBuildEvent(state, `[${phase}] ${def.name} skipped: spot in use.`, pos);
+        return { done: true };
+      }
+      if (Number(step.level) > 1) {
+        const up = upgradeTo(state, pos, Math.min(BUILDING_MAX_LEVEL, step.level), phase);
+        if (up.wait) return up;
+      }
+      if (Number(step.floors) > 1 && def.stackable) {
+        const stacked = stackTo(state, pos, Math.min(def.maxFloors || MAX_FLOORS, step.floors), phase);
+        if (stacked.wait) return stacked;
+      }
+      logBuildEvent(state, `[${phase}] ${def.name} ready.`, pos);
+      return { done: true };
+    }
+    if (step.kind === 'decor' && DECORS[step.key]) {
+      state.tool = `decor:${step.key}`;
+      return finishBlueprintStep(state, tapTile(state, pos.x, pos.y), DECORS[step.key].name, pos, phase);
+    }
+    if (step.kind === 'upgrade') {
+      return upgradeTo(state, pos, Math.max(1, Math.min(BUILDING_MAX_LEVEL, Number(step.level) || 2)), phase);
+    }
+    if (step.kind === 'stack') {
+      return stackTo(state, pos, Math.max(1, Math.min(MAX_FLOORS, Number(step.floors) || 2)), phase);
+    }
+    if (step.kind === 'crop' && CROPS[step.key]) {
+      state.tool = 'seed';
+      state.seed = step.key;
+      return finishBlueprintStep(state, tapTile(state, pos.x, pos.y), CROPS[step.key].name, pos, phase);
+    }
+    return { done: true };
+  } finally {
+    state.tool = oldTool;
+    state.seed = oldSeed;
+  }
+}
+
+export function startBuildScript(state, id) {
+  const plan = BLUEPRINTS[id];
+  if (!plan || !Array.isArray(plan.steps) || !plan.steps.length) return false;
+  state.buildScript = {
+    id,
+    index: 0,
+    timer: BLUEPRINT_STEP_MS,
+    paused: false,
+    done: false,
+    log: [],
+  };
+  logBuildEvent(state, `${plan.name} script queued.`);
+  return true;
+}
+
+export function stopBuildScript(state) {
+  state.buildScript = null;
+}
+
+export function toggleBuildScript(state) {
+  if (!state.buildScript || state.buildScript.done) return false;
+  state.buildScript.paused = !state.buildScript.paused;
+  return true;
+}
+
+export function blueprintPreview(state, id) {
+  const plan = BLUEPRINTS[id];
+  if (!plan || !Array.isArray(plan.steps)) return null;
+  const phases = [];
+  const counts = {};
+  let cost = 0;
+  for (const step of plan.steps) {
+    if (step.phase && !phases.includes(step.phase)) phases.push(step.phase);
+    counts[step.kind] = (counts[step.kind] || 0) + 1;
+    const pos = step.kind === 'slot' ? null : blueprintPos(state, step);
+    if (step.kind === 'height' && pos && Number.isInteger(step.h)) {
+      cost += SCULPT_COST * Math.abs(tileElev(state, pos.x, pos.y) - Math.max(0, Math.min(MAX_HEIGHT, step.h)));
+    } else if (step.kind === 'decor' && DECORS[step.key]) {
+      cost += DECORS[step.key].cost;
+    } else if (step.kind === 'crop' && CROPS[step.key]) {
+      cost += CROPS[step.key].cost;
+    } else if (step.kind === 'town' && TOWN_BUILDINGS[step.key]) {
+      const def = TOWN_BUILDINGS[step.key];
+      cost += def.cost;
+      for (let lv = 1; lv < (Number(step.level) || 1); lv++) cost += townUpgradeCost(step.key, lv);
+      cost += FLOOR_STACK_COST * Math.max(0, (Number(step.floors) || 1) - 1);
+    } else if (step.kind === 'slot' && BUILDINGS[step.key]) {
+      cost += BUILDINGS[step.key].cost;
+      for (let lv = 1; lv < (Number(step.level) || 1); lv++) cost += upgradeCost(step.key, lv);
+    } else if ((step.kind === 'upgrade' || step.kind === 'stack') && pos) {
+      const b = tileAt(state, pos.x, pos.y)?.building;
+      if (step.kind === 'upgrade' && b) cost += townUpgradeCost(b.type, b.level || 1);
+      if (step.kind === 'stack') {
+        const b = tileAt(state, pos.x, pos.y)?.building;
+        const target = Math.max(1, Math.min(b ? (TOWN_BUILDINGS[b.type]?.maxFloors || MAX_FLOORS) : MAX_FLOORS, Number(step.floors) || 2));
+        cost += FLOOR_STACK_COST * Math.max(1, target - (b?.floors || 1));
+      }
+    }
+  }
+  return {
+    id,
+    name: plan.name,
+    desc: plan.desc,
+    total: plan.steps.length,
+    cost,
+    phases,
+    counts,
+  };
+}
+
+export function buildScriptInfo(state) {
+  const script = state.buildScript;
+  if (!script) return null;
+  const plan = BLUEPRINTS[script.id];
+  if (!plan) return null;
+  const total = plan.steps.length;
+  const index = Math.min(total, script.index + (script.done ? 0 : 1));
+  const current = plan.steps[Math.min(script.index, total - 1)];
+  return {
+    id: script.id,
+    name: plan.name,
+    phase: script.done ? 'Done' : (current?.phase || 'Building'),
+    index,
+    total,
+    paused: Boolean(script.paused),
+    done: Boolean(script.done),
+    waiting: script.timer <= 0 && !script.done && !script.paused,
+  };
+}
+
+export function advanceBuildScript(state, dtMs) {
+  const script = state.buildScript;
+  if (!script || script.paused || script.done || dtMs <= 0) return;
+  const plan = BLUEPRINTS[script.id];
+  if (!plan) {
+    state.buildScript = null;
+    return;
+  }
+  script.timer -= dtMs;
+  if (script.timer > 0) return;
+
+  const step = plan.steps[script.index];
+  if (!step) {
+    script.done = true;
+    logBuildEvent(state, `${plan.name} script finished.`);
+    return;
+  }
+  const out = applyBlueprintStep(state, step);
+  if (out.wait) {
+    script.timer = 900;
+    return;
+  }
+  script.index += 1;
+  script.timer = BLUEPRINT_STEP_MS;
+  if (script.index >= plan.steps.length) {
+    script.done = true;
+    logBuildEvent(state, `${plan.name} script finished.`);
+  }
+  evaluateDiscoveries(state);
 }
 
 export function resetFarm(state) {
@@ -1573,6 +2042,8 @@ export function snapshotState(state) {
     harvested: state.harvested,
     seedStorage: state.seedStorage,
     feedStorage: state.feedStorage,
+    buildScript: state.buildScript,
+    buildEventSeq: state.buildEventSeq || 0,
     hazardsEnabled: state.hazardsEnabled,
   });
 }
@@ -1594,6 +2065,8 @@ export function restoreSnapshot(state, snapJson) {
   state.harvested = Number(s.harvested) || 0;
   if (s.seedStorage) state.seedStorage = s.seedStorage;
   if (s.feedStorage) state.feedStorage = s.feedStorage;
+  state.buildScript = s.buildScript && BLUEPRINTS[s.buildScript.id] ? s.buildScript : null;
+  state.buildEventSeq = Number.isFinite(s.buildEventSeq) ? s.buildEventSeq : 0;
   if (typeof s.hazardsEnabled === 'boolean') state.hazardsEnabled = s.hazardsEnabled;
 }
 
@@ -1708,6 +2181,7 @@ export function decodeShareState(state, code) {
   state.sandbox = Boolean(data.sb);
   state.tool = 'seed';
   state.dynamicEvent = null;
+  state.buildScript = null;
   evaluateDiscoveries(state);
   return true;
 }
@@ -1840,6 +2314,15 @@ export function loadState() {
       hazardsEnabled: data.hazardsEnabled !== undefined ? Boolean(data.hazardsEnabled) : true,
       lastEventClock: Number.isFinite(data.lastEventClock) ? data.lastEventClock : 0,
       autoFeedTimer: Number.isFinite(data.autoFeedTimer) ? data.autoFeedTimer : 0,
+      buildScript: data.buildScript && BLUEPRINTS[data.buildScript.id] ? {
+        id: data.buildScript.id,
+        index: Number.isFinite(data.buildScript.index) ? Math.max(0, data.buildScript.index) : 0,
+        timer: Number.isFinite(data.buildScript.timer) ? Math.max(0, data.buildScript.timer) : BLUEPRINT_STEP_MS,
+        paused: Boolean(data.buildScript.paused),
+        done: Boolean(data.buildScript.done),
+        log: Array.isArray(data.buildScript.log) ? data.buildScript.log.slice(-8) : [],
+      } : null,
+      buildEventSeq: Number.isFinite(data.buildEventSeq) ? data.buildEventSeq : 0,
     };
     evaluateDiscoveries(loaded);
     return loaded;

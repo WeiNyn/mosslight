@@ -6,8 +6,9 @@ import { rng32, mixHex } from './sketch.js';
 import {
   brookDrops, comboPairs, cropPatches, decorClusters, decorNeighbors,
   eventOf, gridOf, hasBuilding, hasTownBuilding, homesteadClusters, isSlotMerged,
-  maxTownBuildingLevel, mergedPairs, pathStairs, previewCombos, previewMerges,
-  seasonOf, settlementTier, tileElev, timeOfDay, townContext, weatherOf,
+  marketRowClusters, maxTownBuildingLevel, mergedPairs, pathStairs, previewCombos, previewMerges,
+  landmarkClusters,
+  rowHouseClusters, seasonOf, settlementTier, tileElev, timeOfDay, townContext, weatherOf,
 } from './game.js';
 import {
   addInk, cellHeight, clearGroup, disposeObject3D, gridToWorld, halfOf,
@@ -17,7 +18,8 @@ import {
 } from './meshes.js';
 import {
   makeBoat3D, makeBridge3D, makeDamageOverlay3D, makeDecorCluster3D,
-  makeFenceGate3D, makeFire3D, makePathStairs3D, makeRowboat3D,
+  makeFenceGate3D, makeFire3D, makeLandmarkBlock3D, makeMarketRow3D, makePathStairs3D,
+  makeRowboat3D, makeRowHouse3D,
   makeTownBuilding3D, makeWaterfall3D, makeWeddingArch3D,
 } from './town_meshes.js';
 import { initLivingWorld } from './animals.js';
@@ -161,6 +163,16 @@ export function initWorld(canvas, fxLayer, {
   groundMarkMat.userData = { shared: true };
   const groundMarkGeom = new THREE.BoxGeometry(0.1, 0.006, 0.014);
   groundMarkGeom.userData = { shared: true };
+  const orderRingGeom = new THREE.RingGeometry(0.36, 0.43, 24);
+  orderRingGeom.userData = { shared: true };
+  const orderRingMat = new THREE.MeshBasicMaterial({
+    color: 0xf2bd4f,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.8,
+    depthWrite: false,
+  });
+  orderRingMat.userData = { shared: true };
   const blockBaseY = -0.35;
 
   // Dynamic island state populated by rebuildIsland()
@@ -230,6 +242,7 @@ export function initWorld(canvas, fxLayer, {
   let nextLightningAt = 0;
   let lightningFlash = 0;
   let nextPartySparkAt = 0;
+  let visibleOrderMarkers = 0;
 
   let lastHeightSig = '';
   let lastFenceSig = '';
@@ -321,16 +334,51 @@ export function initWorld(canvas, fxLayer, {
     islandGroup.add(oceanDisc);
 
     const skirtW = N + 3.9;
-    const beachRim = new THREE.Mesh(new THREE.BoxGeometry(skirtW + 1.5, 0.14, skirtW + 1.5), mats.sand);
-    beachRim.position.set(0, -0.58, 0);
-    beachRim.receiveShadow = true;
-    addInk(beachRim, { soft: true });
+    const shapePhase = rng32(0x1a7e + N * 31)() * Math.PI * 2;
+    const islandOutline = (radius) => {
+      const pts = [];
+      for (let i = 0; i < 56; i++) {
+        const a = (i / 56) * Math.PI * 2;
+        const wobble = 1
+          + 0.045 * Math.sin(a * 5 + shapePhase)
+          + 0.025 * Math.sin(a * 9 - shapePhase * 1.7)
+          + 0.018 * Math.sin(a * 13 + shapePhase * 0.6);
+        pts.push([Math.cos(a) * radius * wobble, Math.sin(a) * radius * wobble]);
+      }
+      return pts;
+    };
+    const islandShape = (pts) => {
+      const s = new THREE.Shape();
+      s.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]);
+      s.closePath();
+      return s;
+    };
+    const islandSlab = (pts, height, y, material, soft = false) => {
+      const geom = new THREE.ExtrudeGeometry(islandShape(pts), { depth: height, bevelEnabled: false });
+      geom.rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(geom, material);
+      m.position.y = y;
+      m.receiveShadow = true;
+      addInk(m, { soft });
+      return m;
+    };
+
+    const rimRadius = skirtW * 0.5 + 0.75;
+    const beachRim = islandSlab(islandOutline(rimRadius), 0.14, -0.65, mats.sand, true);
     islandGroup.add(beachRim);
 
     const foamMat = new THREE.MeshBasicMaterial({ color: 0xf7fbff, transparent: true, opacity: 0.52, side: THREE.DoubleSide });
-    shoreFoam = new THREE.Mesh(new THREE.RingGeometry(skirtW * 0.72, skirtW * 0.79, 4), foamMat);
-    shoreFoam.rotation.x = -Math.PI / 2;
-    shoreFoam.rotation.z = Math.PI / 4;
+    const foamShape = islandShape(islandOutline(rimRadius + 0.09));
+    const foamHole = new THREE.Path();
+    const inner = islandOutline(rimRadius - 0.02).reverse();
+    foamHole.moveTo(inner[0][0], inner[0][1]);
+    for (let i = 1; i < inner.length; i++) foamHole.lineTo(inner[i][0], inner[i][1]);
+    foamHole.closePath();
+    foamShape.holes.push(foamHole);
+    const foamGeom = new THREE.ShapeGeometry(foamShape);
+    foamGeom.rotateX(-Math.PI / 2);
+    shoreFoam = new THREE.Mesh(foamGeom, foamMat);
     shoreFoam.position.y = -0.505;
     islandGroup.add(shoreFoam);
 
@@ -361,19 +409,10 @@ export function initWorld(canvas, fxLayer, {
     }
 
     // Under-island tapered earth skirt
-    const skirtMid = new THREE.Mesh(new THREE.BoxGeometry(skirtW, 0.7, skirtW), mats.skirtMid);
-    skirtMid.position.set(0, -0.7, 0);
-    skirtMid.receiveShadow = true;
-    addInk(skirtMid);
+    const skirtMid = islandSlab(islandOutline(skirtW * 0.5), 0.7, -1.05, mats.skirtMid);
     islandGroup.add(skirtMid);
 
-    const skirtDeep = new THREE.Mesh(
-      new THREE.CylinderGeometry(skirtW * 0.63, skirtW * 0.52, 0.65, 4),
-      mats.skirtDeep,
-    );
-    skirtDeep.rotation.y = Math.PI / 4;
-    skirtDeep.position.set(0, -1.36, 0);
-    addInk(skirtDeep);
+    const skirtDeep = islandSlab(islandOutline(skirtW * 0.31), 0.65, -1.68, mats.skirtDeep);
     islandGroup.add(skirtDeep);
 
     fieldBaseMeshes = new Array(N * N);
@@ -513,7 +552,7 @@ export function initWorld(canvas, fxLayer, {
       for (let x = 0; x < N; x++) {
         const h = tileHeight(x, y, N);
         const p = gridToWorld(x, y, h, N);
-        const mat = toonMat(pal0.grass);
+        const mat = patternMat(pal0.grass, 'grass');
         const tileMesh = new THREE.Mesh(tileGeom, mat);
         tileMesh.position.set(p.x, p.y + 0.04, p.z);
         tileMesh.receiveShadow = true;
@@ -545,6 +584,12 @@ export function initWorld(canvas, fxLayer, {
           tileMesh.add(mark);
         }
 
+        const orderRing = new THREE.Mesh(orderRingGeom, orderRingMat);
+        orderRing.rotation.x = -Math.PI / 2;
+        orderRing.position.y = 0.075;
+        orderRing.visible = false;
+        tileMesh.add(orderRing);
+
         tileStates.push({
           x, y, h,
           curY: p.y + 0.04,
@@ -554,6 +599,7 @@ export function initWorld(canvas, fxLayer, {
           fMat,
           furrows,
           puddle,
+          orderRing,
           cropSlot: null,
           decorSlot: null,
           buildingSlot: null,
@@ -627,26 +673,39 @@ export function initWorld(canvas, fxLayer, {
       return sp;
     });
 
-    // Perimeter trees
-    const treeSpecs = [
-      [-1.7, N * 0.22, 1.05], [-1.7, N * 0.5, 1.15], [-1.6, N * 0.78, 0.95],
-      [N * 0.14, -1.65, 1.0], [N * 0.42, -1.65, 1.05], [N * 0.7, -1.65, 0.95],
-      [N + 0.8, N * 0.22, 1.05], [N + 0.8, N * 0.5, 1.15], [N + 0.7, N * 0.78, 1.0],
-      [N - 0.2, N + 0.5, 1.05], [N * 0.7, N + 0.65, 1.15], [N * 0.42, N + 0.65, 1.0],
-      [N * 0.14, N + 0.65, 1.05], [-1.4, N + 0.4, 0.95],
-    ];
+    // Perimeter trees & small wildflower gardens
+    const treeSpecs = [];
+    for (let i = 0; i < 30 + (N - 10) * 2; i++) {
+      const t = 0.04 + rand() * 0.92;
+      const edge = i % 4;
+      if (edge === 0) treeSpecs.push([-1.5 + t * (N + 3), -1.55 - rand() * 0.45, 0.78 + rand() * 0.45]);
+      else if (edge === 1) treeSpecs.push([N + 0.72 + rand() * 0.45, -1.4 + t * (N + 2.8), 0.78 + rand() * 0.45]);
+      else if (edge === 2) treeSpecs.push([-1.5 + t * (N + 3), N + 0.72 + rand() * 0.45, 0.78 + rand() * 0.45]);
+      else treeSpecs.push([-1.55 - rand() * 0.45, -1.4 + t * (N + 2.8), 0.78 + rand() * 0.45]);
+    }
     trees = [];
+    const gardenMats = [toonMat('#e9c0c8'), toonMat('#f2dea0'), toonMat('#d3d7e8')];
     for (const [gx, gy, sz] of treeSpecs) {
       const tr = makeTree3D(rand, gx, gy, sz, mats, N);
       islandGroup.add(tr);
       trees.push(tr);
+      if (rand() < 0.68) {
+        for (let i = 0; i < 4; i++) {
+          const fx = gx + (rand() - 0.5) * 0.7;
+          const fy = gy + (rand() - 0.5) * 0.7;
+          const p = gridToWorld(fx, fy, cellHeight(Math.round(fx), Math.round(fy), N), N);
+          const fl = new THREE.Mesh(new THREE.DodecahedronGeometry(0.045, 0), gardenMats[i % gardenMats.length]);
+          fl.position.set(p.x, p.y + 0.06, p.z);
+          islandGroup.add(fl);
+        }
+      }
     }
 
     // Wildflowers, grass tufts & stones on ring
     const slots = slotsForGrid(N);
     const nearSlot = (gx, gy) => slots.some(([sx, sy]) => Math.hypot(gx - sx, gy - sy) < 0.72);
     const flowerMats = [toonMat('#e9c0c8'), toonMat('#f2dea0'), toonMat('#d3d7e8')];
-    for (let i = 0; i < 65 + (N - 10) * 6; i++) {
+    for (let i = 0; i < 120 + (N - 10) * 8; i++) {
       const gx = -1.7 + rand() * (N + 2.4);
       const gy = -1.7 + rand() * (N + 2.4);
       const inside = gx > -0.35 && gy > -0.35 && gx < N - 0.65 && gy < N - 0.65;
@@ -1403,7 +1462,7 @@ export function initWorld(canvas, fxLayer, {
       }
     } else {
       weddingArch.visible = false;
-      if (dynEv && dynEv.type === 'party' && now >= nextPartySparkAt && effSpeed > 0) {
+      if ((dynEv?.type === 'party' || dynEv?.type === 'harvest_rush' || dynEv?.type === 'market_order') && now >= nextPartySparkAt && effSpeed > 0) {
         nextPartySparkAt = now + 1100;
         const pPos = gridToWorld(dynEv.x, dynEv.y, tileElev(state, dynEv.x, dynEv.y), N);
         spawnFx('text', pPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.45, (Math.random() - 0.5) * 0.8)), {
@@ -1432,17 +1491,29 @@ export function initWorld(canvas, fxLayer, {
     }
 
     // Sync N x N tiles, grass vs soil, decors, town buildings, waterfalls, stairs, crops
+    const joinedClusters = [...rowHouseClusters(state), ...marketRowClusters(state), ...landmarkClusters(state)];
+    const clusterByTile = new Map();
+    for (const cluster of joinedClusters) {
+      for (const cell of cluster.cells) clusterByTile.set(cell.y * N + cell.x, cluster);
+    }
     const soilHex = palC.soil;
     const wetHex = palC.soilWet;
     let litCount = 0;
     let litSumX = 0;
     let litSumY = 0;
     let litSumZ = 0;
+    const orderCrop = dynEv?.type === 'market_order' ? dynEv.crop : null;
+    const orderUrgent = Boolean(orderCrop && dynEv.endsAt - state.clock <= 15000);
+    visibleOrderMarkers = 0;
+    orderRingMat.color.setHex(orderUrgent ? 0xe26b4f : 0xf2bd4f);
+    orderRingMat.opacity = 0.72 + Math.sin(animNow / 260) * 0.16;
+
 
     for (let i = 0; i < tileStates.length; i++) {
       const ts = tileStates[i];
       const tile = state.tiles[i];
       if (!tile) continue;
+      ts.orderRing.visible = false;
       const h = tileElev(state, ts.x, ts.y);
       const targetBaseY = h * STEP_H + 0.04;
       ts.curY = lerpExp(ts.curY, targetBaseY, 14, dtSec);
@@ -1573,24 +1644,32 @@ export function initWorld(canvas, fxLayer, {
         ts.stairsSlot = null;
       }
 
-      // Town building sync on grid tile
+      // Town building sync on grid tile. Joined buildings render as one mesh on the lead tile.
       const tb = tile.building;
-      if (tb) {
+      const cluster = clusterByTile.get(i);
+      const follower = cluster && (cluster.lead.x !== ts.x || cluster.lead.y !== ts.y);
+      if (tb && !follower) {
         const ctx = townContext(state, ts.x, ts.y);
         const tbSig = [
           tb.type, tb.level || 1, ctx.floors, ctx.palette, ctx.stackMask, ctx.skybridgeMask,
           ctx.joinedMask, ctx.marketMask, ctx.rowhouse ? 1 : 0, ctx.adjacentSame,
           ctx.nearPath ? 1 : 0, ctx.nearSquare ? 1 : 0,
           ctx.h >= 6 ? 2 : ctx.h >= 5 ? 1 : 0, ctx.pathMask, tb.damaged ? 1 : 0, si,
-        ].join(':');
+        ].join(':') + (cluster ? `|cluster:${cluster.id}` : '');
         if (!ts.buildingSlot || ts.buildingSlot.sig !== tbSig) {
           if (ts.buildingSlot) {
             ts.mesh.remove(ts.buildingSlot.built.group);
             disposeObject3D(ts.buildingSlot.built.group);
           }
-          const built = makeTownBuilding3D(tb.type, tb.level || 1, ctx, buildingWinMat, si);
+          const built = cluster
+            ? cluster.kind === 'market'
+              ? makeMarketRow3D(cluster.cells, cluster.lead, buildingWinMat, si)
+              : cluster.kind === 'landmark'
+                ? makeLandmarkBlock3D(cluster.cells, cluster.lead, buildingWinMat, si)
+                : makeRowHouse3D(cluster.cells, cluster.lead, buildingWinMat, si)
+            : makeTownBuilding3D(tb.type, tb.level || 1, ctx, buildingWinMat, si);
           let dmgOverlay = null;
-          if (tb.damaged) {
+          if (cluster ? cluster.cells.some((c) => c.damaged) : tb.damaged) {
             dmgOverlay = makeDamageOverlay3D();
             built.group.add(dmgOverlay.group);
           }
@@ -1663,6 +1742,11 @@ export function initWorld(canvas, fxLayer, {
       const cg = ts.cropSlot.built.group;
       const sc = (0.26 + 0.74 * crop.growth) * cropElastic;
       cg.scale.setScalar(sc);
+      if (orderCrop && crop.key === orderCrop) {
+        ts.orderRing.visible = true;
+        ts.orderRing.scale.setScalar(1 + Math.sin(animNow / 240 + i) * 0.07);
+        visibleOrderMarkers += 1;
+      }
       const sway = Math.sin(animNow / 950 + ((crop.rnd || 0) % 100) / 11) * 0.05 * windAmp;
       cg.rotation.z = sway;
       if (ts.cropSlot.built.sparkle) {
@@ -2103,7 +2187,7 @@ export function initWorld(canvas, fxLayer, {
       ctx.font = `700 ${fontSize}px ui-rounded, Georgia, serif`;
       ctx.textBaseline = 'middle';
       const tier = settlementTier(state);
-      const line = caption.trim() || `${tier.name} · ${SEASONS[si].name} · Day ${state.day} — Chill Farm`;
+      const line = caption.trim() || `${tier.name} · ${SEASONS[si].name} · Day ${state.day} — Mosslight`;
       ctx.fillText(line, pad + 4, pad + h + foot * 0.52);
 
       const sw = Math.max(74, Math.round(foot * 1.15));
@@ -2116,7 +2200,7 @@ export function initWorld(canvas, fxLayer, {
       ctx.fillStyle = '#c06a52';
       ctx.font = `700 ${Math.max(10, Math.round(sh * 0.34))}px ui-rounded, sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('CHILL FARM', sx + sw / 2, sy + sh * 0.52);
+      ctx.fillText('MOSSLIGHT', sx + sw / 2, sy + sh * 0.52);
     }
 
     return out.toDataURL('image/png');
@@ -2135,6 +2219,9 @@ export function initWorld(canvas, fxLayer, {
     tossFeed: living.tossFeed,
     interactAnimal: living.interactAnimal,
     interactVillager: living.interactVillager,
+    livingStats: living.stats,
+    resetLivingStats: living.resetStats,
+    eventVisualStats: () => ({ orderMarkers: visibleOrderMarkers }),
     worldPosOfTile,
     worldPosOfSlot,
     capturePostcard,

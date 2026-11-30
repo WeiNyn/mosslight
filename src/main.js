@@ -4,16 +4,18 @@ import {
   UPGRADES, SEASONS, WEATHER, COMPOST_COST, SCULPT_COST, FEED_COST, SLOTS,
   BUILDINGS, BUILDING_ORDER, BUILDING_MAX_LEVEL, TOWN_BUILDINGS, TOWN_BUILDING_ORDER,
   COMBOS, DECORS, DECOR_ORDER, EVENTS, MERGES, WONDERS, WONDER_ORDER,
-  LETTERS, LETTER_ORDER, PRESETS, PRESET_ORDER,
+  LETTERS, LETTER_ORDER, PRESETS, PRESET_ORDER, BLUEPRINTS, BLUEPRINT_ORDER,
   slotHeight, heightLabel, upgradeCost, townUpgradeCost,
 } from './content.js';
 import { initWorld } from './render.js';
 import { createAudio } from './audio.js';
 import {
   advance, applyPreset, autoHarvestAt, autoPlantAt, buildingAuraMult, builtCombos, buyUpgrade,
+  buildScriptInfo, blueprintPreview, startBuildScript, stopBuildScript, toggleBuildScript,
+  advanceBuildScript,
   decodeShareState, demolishBuilding, demolishTileBuilding, depositFeed, depositSeeds, douseFire,
-  encodeShareState, evaluateDiscoveries, evaluateLetters, eventOf, expandLand, feedAnimals,
-  greetAnimal, gridOf, harvestYield, hasTownBuilding, isAnimalsFed, isSlotMerged, loadState,
+  encodeShareState, evaluateDiscoveries, evaluateLetters, dynamicEventInfo, eventOf, expandLand, feedAnimals,
+  greetAnimal, gridOf, harvestYield, hasTownBuilding, isAnimalsFed, isSlotMerged, landmarkClusters, loadState,
   mergedPairs, previewCombos, previewMerges, repairTarget, resetFarm, restoreSnapshot,
   saveState, seasonOf, settlementTier, snapshotState, stackTileBuilding, tapSlot, tapTile,
   tileAt, tileElev, timeOfDay, totalStoredSeeds, townContext, triggerDynamicEvent,
@@ -84,6 +86,11 @@ const el = {
   weathergroup: document.getElementById('weathergroup'),
   speedgroup: document.getElementById('speedgroup'),
   presetlist: document.getElementById('presetlist'),
+  blueprintlist: document.getElementById('blueprintlist'),
+  blueprintpreview: document.getElementById('blueprintpreview'),
+  buildplanstatus: document.getElementById('buildplanstatus'),
+  buildplanpause: document.getElementById('buildplanpause'),
+  buildplancancel: document.getElementById('buildplancancel'),
   copylink: document.getElementById('copylink'),
   copyshare: document.getElementById('copyshare'),
   loadshare: document.getElementById('loadshare'),
@@ -352,6 +359,12 @@ function checkProgress(anchorPos) {
 const pointers = new Map();
 let drag = null;
 let pinchStart = null;
+let longPressTimer = null;
+
+function clearLongPress() {
+  if (longPressTimer) clearTimeout(longPressTimer);
+  longPressTimer = null;
+}
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -386,7 +399,19 @@ canvas.addEventListener('pointerdown', (e) => {
       strokeMutated,
     };
     if (!paintMode) canvas.classList.add('dragging');
+    if (e.pointerType === 'touch' && !panMode && !paintMode && !photoMode) {
+      clearLongPress();
+      longPressTimer = setTimeout(() => {
+        if (drag && pointers.size === 1 && drag.moved <= 5) {
+          drag.pan = true;
+          drag.longPress = true;
+          drag.moved = 6;
+          el.tileinfo.hidden = true;
+        }
+      }, 420);
+    }
   } else if (pointers.size === 2) {
+    clearLongPress();
     const [a, b] = [...pointers.values()];
     pinchStart = {
       d: Math.hypot(a.x - b.x, a.y - b.y) || 1,
@@ -477,6 +502,7 @@ canvas.addEventListener('pointermove', (e) => {
   const dx = e.clientX - prev.x;
   const dy = e.clientY - prev.y;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (Math.abs(dx) + Math.abs(dy) > 2) clearLongPress();
 
   if (pointers.size === 2 && pinchStart) {
     const [a, b] = [...pointers.values()];
@@ -524,13 +550,14 @@ function isEditingTool() {
 
 function endPointer(e) {
   const wasDrag = drag;
+  clearLongPress();
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinchStart = null;
   if (pointers.size === 0) {
     canvas.classList.remove('dragging');
     if (wasDrag && wasDrag.paint && wasDrag.strokeMutated && wasDrag.strokeSnap) {
       pushUndo(wasDrag.strokeSnap);
-    } else if (wasDrag && !wasDrag.paint && wasDrag.moved <= 5 && !photoMode) {
+    } else if (wasDrag && !wasDrag.paint && !wasDrag.longPress && wasDrag.moved <= 5 && !photoMode) {
       act(e.clientX, e.clientY);
     }
     drag = null;
@@ -610,7 +637,11 @@ function actOnTile(x, y, sx, sy, { deferUndo = false } = {}) {
     world.disturbBirds(pos);
     world.spawnFx('puff', pos, { color: '#e6d5b8' });
     const stackTip = TOWN_BUILDINGS[res.key]?.stackable ? ' Click again to stack more floors!' : ' Click anytime to inspect or upgrade.';
-    setHint(`${TOWN_BUILDINGS[res.key].name} built!${stackTip}`);
+    const joined = landmarkClusters(state).find((c) => c.cells.some((cell) => cell.x === x && cell.y === y));
+    const joinTip = joined && joined.cells.length > 1
+      ? ` Auto-expanded into a ${joined.cells.length}-tile landmark block!`
+      : '';
+    setHint(`${TOWN_BUILDINGS[res.key].name} built!${joinTip}${stackTip}`);
   } else if (res.kind === 'stack') {
     audio.stack(res.floors);
     world.pulseTile(x, y, 'plant');
@@ -1569,7 +1600,8 @@ function clockWord(t) {
 }
 
 function refreshUi(force) {
-  const ev = eventOf(state);
+  const evInfo = dynamicEventInfo(state);
+  const ev = evInfo?.type || eventOf(state);
   const bt = buildType();
   const mf = moveFromSlot();
   const fed = isAnimalsFed(state);
@@ -1585,6 +1617,7 @@ function refreshUi(force) {
     undoStack.length, clockWord(timeOfDay(state)), Object.keys(state.upgrades).join(','),
     Object.values(state.buildings).map((b) => `${b.type}${b.level || 1}${b.damaged ? '!' : ''}`).join(','),
     ev || '', state.timeMode, state.weatherOverride, state.hazardsEnabled ? 1 : 0,
+    evInfo ? `${evInfo.type}:${evInfo.progress}:${evInfo.crop || ''}:${Math.ceil(evInfo.remainingMs / 1000)}` : '',
     totalStoredSeeds(state), state.feedStorage?.stock || 0,
   ].join('|');
   if (!force && key === lastUiKey) return;
@@ -1599,7 +1632,11 @@ function refreshUi(force) {
   el.almanacdot.hidden = !unreadAlmanac;
   el.undobtn.disabled = undoStack.length === 0;
 
-  if (state.sandbox) {
+  const scriptBadge = buildScriptInfo(state);
+  if (scriptBadge && !scriptBadge.done) {
+    el.statusbadge.textContent = `${scriptBadge.phase} ${scriptBadge.index}/${scriptBadge.total}${scriptBadge.paused ? ' · paused' : ''}`;
+    el.statusbadge.hidden = false;
+  } else if (state.sandbox) {
     el.statusbadge.textContent = 'Sandbox';
     el.statusbadge.hidden = false;
   } else if (state.speed === 0) {
@@ -1616,10 +1653,15 @@ function refreshUi(force) {
     const kind = EVENTS[ev].kind;
     el.eventtag.classList.toggle('hazard', kind === 'hazard');
     el.eventtag.classList.toggle('celebration', kind === 'celebration');
-    el.eventtag.innerHTML = `<strong>${EVENTS[ev].name}</strong><span>${EVENTS[ev].desc}</span>`;
+    el.eventtag.classList.toggle('challenge', kind === 'challenge');
+    el.eventtag.classList.toggle('urgent', Boolean(evInfo?.urgent));
+    const desc = evInfo?.kind === 'challenge'
+      ? `${evInfo.cropName ? `${evInfo.cropName} ` : ''}${evInfo.progress}/${evInfo.goal} · ${Math.ceil(evInfo.remainingMs / 1000)}s · +${evInfo.reward}◎ / miss −${evInfo.penalty}◎`
+      : EVENTS[ev].desc;
+    el.eventtag.innerHTML = `<strong>${EVENTS[ev].name}</strong><span>${desc}</span>`;
     el.eventtag.hidden = false;
   } else {
-    el.eventtag.classList.remove('hazard', 'celebration');
+    el.eventtag.classList.remove('hazard', 'celebration', 'challenge', 'urgent');
     el.eventtag.hidden = true;
   }
 
@@ -1895,6 +1937,54 @@ function buildStudio() {
     });
     el.presetlist.appendChild(li);
   }
+
+  for (const id of BLUEPRINT_ORDER) {
+    const plan = BLUEPRINTS[id];
+    const li = document.createElement('li');
+    li.innerHTML = `<div><div class="up-name">${plan.name}</div><div class="up-desc">${plan.desc}</div></div><div class="bp-actions"><button type="button" data-preview>Preview</button><button type="button">Queue</button></div>`;
+    li.querySelector('[data-preview]').addEventListener('click', () => {
+      audio.tick();
+      showBlueprintPreview(id);
+    });
+    li.querySelector('button:not([data-preview])').addEventListener('click', () => {
+      if (state.buildScript && !state.buildScript.done && !confirm('Replace the running script with this blueprint?')) return;
+      audio.tick();
+      const preSnap = snapshotState(state);
+      const running = startBuildScript(state, id);
+      if (!running) return;
+      pushUndo(preSnap);
+      el.studiosheet.hidden = true;
+      setHint(`Queued ${plan.name}. Undo restores the farm before the script.`);
+      refreshUi(true);
+      saveState(state);
+    });
+    el.blueprintlist.appendChild(li);
+  }
+}
+
+function showBlueprintPreview(id) {
+  const p = blueprintPreview(state, id);
+  if (!p) return;
+  const labels = {
+    decor: 'decor', town: 'town buildings', slot: 'ring buildings', crop: 'crops',
+    height: 'terraces', upgrade: 'upgrades', stack: 'floors',
+  };
+  const counts = Object.entries(p.counts)
+    .map(([kind, n]) => `${n} ${labels[kind] || kind}`)
+    .join(' · ');
+  const phases = p.phases.map((phase) => `<li>${phase}</li>`).join('');
+  const cost = state.sandbox ? `free in sandbox (${p.cost}◎ normally)` : `about ${p.cost}◎`;
+  el.blueprintpreview.innerHTML = `
+    <strong>${p.name}</strong> · ${p.total} steps · ${cost}<br>
+    ${counts}
+    <ul class="bp-phase-list">${phases}</ul>
+    <button type="button" class="bp-preview-close">Hide preview</button>
+  `;
+  el.blueprintpreview.querySelector('.bp-preview-close').addEventListener('click', () => {
+    audio.tick();
+    el.blueprintpreview.hidden = true;
+  });
+  el.blueprintpreview.hidden = false;
 }
 
 function refreshStudio() {
@@ -1935,6 +2025,19 @@ function refreshStudio() {
   for (const b of el.speedgroup.querySelectorAll('button[data-speed]')) {
     b.classList.toggle('on', Number(b.dataset.speed) === state.speed);
   }
+
+  const script = buildScriptInfo(state);
+  if (!script) {
+    el.buildplanstatus.textContent = 'No script running';
+    el.buildplanpause.disabled = true;
+    el.buildplancancel.disabled = true;
+  } else {
+    const phase = script.done ? 'done' : script.paused ? 'paused' : script.waiting ? 'waiting for coins' : 'building';
+    el.buildplanstatus.textContent = `${script.name} · ${script.phase} · ${script.index}/${script.total} · ${phase}`;
+    el.buildplanpause.disabled = script.done;
+    el.buildplanpause.textContent = script.paused ? 'Resume' : 'Pause';
+    el.buildplancancel.disabled = false;
+  }
 }
 
 function announceDynamicEvent(evType) {
@@ -1950,6 +2053,12 @@ function announceDynamicEvent(evType) {
   } else if (evType === 'fire') {
     audio.chime();
     setHint('Fire outbreak! Click the flames directly to douse them for +15◎!');
+  } else if (evType === 'harvest_rush' || evType === 'market_order') {
+    const info = dynamicEventInfo(state);
+    audio.chime();
+    setHint(info?.cropName
+      ? `${info.name}: harvest ${info.goal} ${info.cropName} before the bell for +${info.reward}◎!`
+      : `${info.name}: harvest ${info.goal} crops before the bell for +${info.reward}◎!`);
   }
 }
 
@@ -1989,6 +2098,23 @@ el.eventgroup.addEventListener('click', (e) => {
 });
 
 el.expandlandbtn.addEventListener('click', tryExpandLand);
+
+el.buildplanpause.addEventListener('click', () => {
+  audio.tick();
+  toggleBuildScript(state);
+  refreshStudio();
+  refreshUi(true);
+  saveState(state);
+});
+
+el.buildplancancel.addEventListener('click', () => {
+  audio.tick();
+  stopBuildScript(state);
+  setHint('Blueprint script cancelled.');
+  refreshStudio();
+  refreshUi(true);
+  saveState(state);
+});
 
 el.timegroup.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-time]');
@@ -2148,7 +2274,7 @@ function openPostcard() {
   state.postcardsTaken = (state.postcardsTaken || 0) + 1;
   const tier = settlementTier(state);
   if (!el.postcardcaption.value) {
-    el.postcardcaption.placeholder = `${tier.name} · ${SEASONS[seasonOf(state)].name} · Day ${state.day} — Chill Farm`;
+    el.postcardcaption.placeholder = `${tier.name} · ${SEASONS[seasonOf(state)].name} · Day ${state.day} — Mosslight`;
   }
   el.postcardsheet.hidden = false;
   refreshPostcard();
@@ -2187,7 +2313,7 @@ el.downloadpostcard.addEventListener('click', () => {
   refreshPostcard();
   const a = document.createElement('a');
   a.href = lastPostcardUrl;
-  a.download = `chill-farm-day-${state.day}.png`;
+  a.download = `mosslight-day-${state.day}.png`;
   a.click();
 });
 el.closepostcard.addEventListener('click', () => {
@@ -2331,6 +2457,9 @@ function dampCamera(dt) {
 }
 
 let lastDynEventKey = state.dynamicEvent ? `${state.dynamicEvent.type}:${Math.round(state.dynamicEvent.startedAt || 0)}` : '';
+let lastEventResultAt = state.lastEventResult?.at ?? -1;
+let lastChallengeTick = -1;
+let lastBuildEventId = state.buildScript?.log?.length ? Math.max(...state.buildScript.log.map((e) => e.id || 0)) : 0;
 
 function frame(now) {
   const dt = Math.min(600, now - (frame.last || now));
@@ -2342,6 +2471,44 @@ function frame(now) {
   if (dynKey !== lastDynEventKey) {
     lastDynEventKey = dynKey;
     if (state.dynamicEvent?.type) announceDynamicEvent(state.dynamicEvent.type);
+  }
+
+  const eventResult = state.lastEventResult;
+  if (eventResult && eventResult.at !== lastEventResultAt) {
+    lastEventResultAt = eventResult.at;
+    const name = EVENTS[eventResult.type]?.name || 'Island event';
+    const amount = state.sandbox ? 0 : eventResult.amount;
+    if (eventResult.success) {
+      audio.chime();
+      setHint(`${name} complete!${amount ? ` +${amount}◎ bonus.` : ' Sandbox challenge complete.'}`);
+    } else {
+      audio.tick();
+      setHint(`${name} missed.${amount ? ` −${amount}◎.` : ' Sandbox has no penalty.'}`);
+    }
+    const p = world.worldPosOfTile(eventResult.x ?? 4, eventResult.y ?? 4);
+    world.spawnFx('text', p, { text: eventResult.success ? `★${amount ? ` +${amount}◎` : ''}` : `…${amount ? ` −${amount}◎` : ''}` });
+  }
+
+  const challengeInfo = dynamicEventInfo(state);
+  const challengeSecond = challengeInfo?.kind === 'challenge' ? Math.ceil(challengeInfo.remainingMs / 1000) : 0;
+  if (challengeInfo?.kind === 'challenge' && !state.sandbox && state.speed !== 0 && challengeSecond <= 5 && challengeSecond !== lastChallengeTick) {
+    audio.tick();
+  }
+  lastChallengeTick = challengeSecond;
+
+  const buildLog = state.buildScript?.log || [];
+  const lastBuild = buildLog[buildLog.length - 1];
+  if (lastBuild && (lastBuild.id || 0) > lastBuildEventId) {
+    lastBuildEventId = lastBuild.id || 0;
+    setHint(lastBuild.text);
+    if (Number.isInteger(lastBuild.x) && Number.isInteger(lastBuild.y)) {
+      const p = world.worldPosOfTile(lastBuild.x, lastBuild.y);
+      world.pulseTile(lastBuild.x, lastBuild.y, 'plant');
+      world.spawnFx('puff', p, { color: '#d8c8a4' });
+    } else if (Number.isInteger(lastBuild.slot)) {
+      world.spawnFx('ring', world.worldPosOfSlot(lastBuild.slot));
+    }
+    audio.build();
   }
 
   if (state.day > lastDay) {
@@ -2397,6 +2564,11 @@ setHint(loadedFromLink
   ? 'Loaded shared farm from link! Orbit, explore, or customize freely.'
   : 'Drag to rotate, scroll to zoom. Plant, sculpt hills up to 10, or build a town!');
 if (loadedFromLink) el.hint.classList.add('show');
+window.mosslightDebug = {
+  state, world, cam, applyPreset, expandLand, advance, tapTile, landmarkClusters,
+  buildScriptInfo, blueprintPreview, startBuildScript, advanceBuildScript,
+  snapshotState, restoreSnapshot, saveState, triggerDynamicEvent, dynamicEventInfo,
+};
 setTimeout(() => {
   const t = state.tiles.find((ti) => ti.crop);
   if (!t && state.harvested === 0) el.hint.classList.add('show');

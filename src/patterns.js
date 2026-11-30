@@ -22,8 +22,8 @@ function canvasTexture(draw, seed) {
 }
 
 const shingles = canvasTexture((ctx, rand) => {
-  ctx.strokeStyle = '#dedede';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#b9b9b9';
+  ctx.lineWidth = 2.6;
   for (let y = 12; y < 128; y += 18) {
     ctx.beginPath();
     ctx.moveTo(0, y);
@@ -39,15 +39,15 @@ const shingles = canvasTexture((ctx, rand) => {
 }, 0x51a7e);
 
 const plaster = canvasTexture((ctx, rand) => {
-  for (let i = 0; i < 170; i++) {
-    ctx.fillStyle = rand() > 0.5 ? '#f2f2f2' : '#e9e9e9';
-    ctx.fillRect(rand() * 128, rand() * 128, 1 + rand() * 2, 1 + rand());
+  for (let i = 0; i < 240; i++) {
+    ctx.fillStyle = rand() > 0.5 ? '#ebebeb' : '#d4d4d4';
+    ctx.fillRect(rand() * 128, rand() * 128, 1 + rand() * 3, 1 + rand() * 2);
   }
 }, 0xb1a5e);
 
 const brick = canvasTexture((ctx) => {
-  ctx.strokeStyle = '#d6d6d6';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#c2c2c2';
+  ctx.lineWidth = 2.6;
   for (let y = 16; y < 128; y += 22) {
     ctx.beginPath();
     ctx.moveTo(0, y);
@@ -63,8 +63,8 @@ const brick = canvasTexture((ctx) => {
 }, 0xc1a7e);
 
 const cobbles = canvasTexture((ctx, rand) => {
-  ctx.strokeStyle = '#dcdcdc';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#c8c8c8';
+  ctx.lineWidth = 2.6;
   for (let y = 6; y < 128; y += 18) {
     for (let x = 6 + (rand() * 8); x < 128; x += 24) {
       ctx.beginPath();
@@ -75,8 +75,8 @@ const cobbles = canvasTexture((ctx, rand) => {
 }, 0xd1a7e);
 
 const timber = canvasTexture((ctx, rand) => {
-  ctx.strokeStyle = '#dedede';
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = '#c4c4c4';
+  ctx.lineWidth = 2.2;
   for (let x = 8; x < 128; x += 14) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -86,7 +86,7 @@ const timber = canvasTexture((ctx, rand) => {
 }, 0xe1a7e);
 
 const stripes = canvasTexture((ctx) => {
-  ctx.fillStyle = '#e4e4e4';
+  ctx.fillStyle = '#d2d2d2';
   for (let x = 0; x < 128; x += 24) ctx.fillRect(x, 0, 12, 128);
 }, 0xf1a7e);
 
@@ -127,6 +127,20 @@ const glass = canvasTexture((ctx) => {
   ctx.stroke();
 }, 0x121a7e);
 
+const grass = canvasTexture((ctx, rand) => {
+  ctx.strokeStyle = '#d2d2d2';
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < 420; i++) {
+    const x = rand() * 128;
+    const y = rand() * 128;
+    const len = 2 + rand() * 4;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (rand() - 0.5) * 3, y - len);
+    ctx.stroke();
+  }
+}, 0x201a7e);
+
 export const PATTERN_TEX = {
   shingles,
   plaster,
@@ -137,4 +151,5 @@ export const PATTERN_TEX = {
   thatch,
   stone,
   glass,
+  grass,
 };

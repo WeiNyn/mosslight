@@ -59,7 +59,7 @@ Before public release:
 
 ## Known gaps
 
-- No automated tests, linting, or CI.
+- No linting or CI. Automated Node and browser smoke tests exist but are not wired into CI.
 - No backend, account system, cloud save, or multiplayer.
 - No project-wide license selected.
 - No visible fallback for unsupported WebGL environments.

@@ -1,8 +1,8 @@
-# Chill Farm
+# Mosslight
 
 A cozy, hand-drawn farm and hillside town diorama that runs entirely in the browser. Plant terraced fields, shape the island, build a little town, tend animals, and watch the seasons turn.
 
-Inspired by the compact, satisfying town-building feel of [LittleCity.io](https://littlecity.io/). Chill Farm is an independent project and is not affiliated with LittleCity.
+Inspired by the compact, satisfying town-building feel of [LittleCity.io](https://littlecity.io/). Mosslight is an independent project and is not affiliated with LittleCity.
 
 ## Status
 
@@ -13,12 +13,13 @@ The current version includes:
 - A 10×10 island that expands to 12×12, 14×14, and 16×16.
 - Five crops, watering, soil fertility, harvest bonuses, and automated planting.
 - Ten ring buildings with upgrades, twin merges, and neighbour combos.
-- Seventeen town building types, floor stacking, settlement tiers, and town income.
+- Seventeen town building types, floor stacking, LittleCity-style auto-expanding landmark blocks, settlement tiers, and town income.
 - Terrain sculpting from Lowland to Summit, roads, brooks, bridges, and waterfalls.
-- Discoverable Wonders, letters, rewards, six farm presets, and sandbox mode.
-- Farm animals, wildlife, villagers, boats, and cargo-ship visits.
+- Discoverable Wonders, letters, rewards, nine farm presets, six phased blueprint scripts, and sandbox mode.
+- Farm animals, wildlife, villagers, boats, cargo-ship visits, and grid-based pathfinding around obstacles.
 - Four seasons, day/night lighting, weather, celebrations, storms, and fires.
 - Photo mode with downloadable postcards and shareable farm links/codes.
+- Responsive paper HUD for phones and tablets, with touch camera controls.
 - Procedural Web Audio music and sound effects.
 
 ## Run locally
@@ -50,7 +51,10 @@ Use a modern browser with WebGL 2 support. Serve the project over HTTP; opening 
 | Input | Action |
 | --- | --- |
 | Drag | Rotate and tilt the camera |
+| Touch drag | Rotate and tilt the camera |
+| Two-finger pinch or drag | Zoom and pan |
 | Right-drag or middle-drag | Pan |
+| Touch long-press then drag | Pan |
 | Mouse wheel or two-finger pinch | Zoom |
 | Click a plot or object | Use the selected tool or interact |
 | `Q` / `E` or left / right arrows | Rotate camera |
@@ -74,7 +78,7 @@ Use a modern browser with WebGL 2 support. Serve the project over HTTP; opening 
 1. Select a seed, click an empty plot, then click the crop to water it.
 2. Harvest ripe crops for coins and compost to improve future yields.
 3. Open **Shop** to place production buildings around the field.
-4. Try **Farm Studio → Grow a farm** to explore a prepared island.
+4. Try **Farm Studio → Grow a farm** to explore a prepared island, or queue a blueprint script to build one set piece by piece.
 5. Place adjacent twin buildings or useful neighbours to discover merges and combos.
 6. Open **Farm Almanac** to follow discoveries, recipes, critters, and letters.
 7. Use **Photo Mode** to choose lighting and weather, then download a postcard.
@@ -93,6 +97,14 @@ Use a modern browser with WebGL 2 support. Serve the project over HTTP; opening 
 - [Development and deployment](docs/DEVELOPMENT.md)
 - [Roadmap and known gaps](docs/ROADMAP.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## Checks
+
+```sh
+make check
+```
+
+Runs Node logic tests plus a browser smoke test. The browser smoke test needs the `agent-browser` CLI available on `PATH`.
 
 ## Tech stack
 

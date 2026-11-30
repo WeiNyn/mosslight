@@ -2,7 +2,7 @@
 
 ## Design direction
 
-Chill Farm combines a relaxed farming plot with a compact, vertical town builder. The island is the toy: every road, terrace, home, tree, and animal belongs to one readable diorama.
+Mosslight combines a relaxed farming plot with a compact, vertical town builder. The island is the toy: every road, terrace, home, tree, and animal belongs to one readable diorama.
 
 ### Pillars
 
@@ -14,7 +14,7 @@ Chill Farm combines a relaxed farming plot with a compact, vertical town builder
 
 ### LittleCity inspiration
 
-The compact building lots, floor stacking, neighbour relationships, and satisfaction of growing a dense little settlement inform Chill Farm. Farming, terrain ecology, wildlife, and the seasonal diorama are its own focus.
+The compact building lots, floor stacking, neighbour relationships, and satisfaction of growing a dense little settlement inform Mosslight. Farming, terrain ecology, wildlife, and the seasonal diorama are its own focus.
 
 ## Core loop
 
@@ -83,7 +83,9 @@ Current types cover housing, shops, food, civic buildings, tourism, and maritime
 - Hill Chapel and Town Church
 - Clocktower, Town Hall, and Trade Port
 
-Cottages and Stack Houses can stack floors. Adjacent houses can join into rowhouses, while market stalls and plazas can form a bazaar. Some landmarks change appearance or behaviour on high terrain or at maximum level.
+Cottages and Stack Houses can stack floors. Hill Chapels stack to 3, Town Churches to 4, Clocktowers to 5, and Town Halls to 4. Each floor increases morning income and makes the landmark taller; stacked landmarks gain new base tiers, windows, and chapel buttresses.
+
+Place two matching landmarks — Chapel, Church, Clocktower, or Town Hall — on adjacent tiles at the same height and they auto-expand into one larger building block. The joined footprint replaces the separate meshes with a shared façade, wider roof, and a central steeple, clock, or civic dome. Mixed landmark types stay separate. Adjacent houses can join into rowhouses, while market stalls and plazas can form a bazaar. Some landmarks change appearance or behaviour on high terrain or at maximum level.
 
 Settlement tier depends on total building count:
 
@@ -121,7 +123,9 @@ The Almanac tracks Wonders, including:
 
 ## Animals and automation
 
-Farm animals include poultry, livestock, pets, and island livestock. Wildlife includes birds, rabbits, deer, foxes, turtles, and frogs. Animals and villagers react to feeding, buildings, time, weather, and player interaction.
+Farm animals include poultry, livestock, pets, and island livestock. Wildlife includes birds, rabbits, deer, foxes, turtles, and frogs. Animals and villagers react to feeding, buildings, time, weather, and player interaction. They follow A* paths across the island grid, route around buildings and blocking decor, and replan when the layout changes.
+
+Blueprint scripts in Farm Studio queue a prebuilt set. Each script runs through named phases — Groundwork, lanes, buildings, gardens, harvest plots, and upgrades — placing 29–50 pieces one at a time as coins come in. Scripts wait when coins run short, clear plot clutter for new buildings, skip occupied ring slots, and can be previewed, paused, cancelled, or undone.
 
 Automation comes from:
 
@@ -139,8 +143,11 @@ Scheduled and Studio-triggered events include:
 - Market Day and Harvest Festival
 - Island Wedding and Village Party
 - Island Storm and Fire Outbreak
+- Harvest Rush and Market Order
 
 Celebrations can improve harvest value. Storms may damage roofs. Fires can be clicked directly to extinguish them, or a Fire Station can send help. Hazards can be disabled in Farm Studio.
+
+Harvest Rush asks for 6 harvested crops in 75 seconds and pays 45 coins. Market Order requests 3 of one nearly ripe crop in 120 seconds and pays 60 coins. Matching crops glow with gold rings, turning red during the final 15 seconds. The event banner shows progress, time left, reward, and miss penalty, and ticks during the final 5 seconds. Missing costs only 10–12 coins; Sandbox removes both rewards and penalties.
 
 ## Discovery and letters
 
@@ -163,7 +170,8 @@ Farm Studio includes:
 - Event triggers
 - Time and weather overrides
 - Simulation speed
-- Six prepared farm presets
+- Nine prepared farm presets
+- Blueprint scripts that build prebuilt sets incrementally
 - Share link/code import and export
 - New-farm reset
 

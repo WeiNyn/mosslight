@@ -43,15 +43,21 @@ Do not use `file://` for normal development. ES module imports and browser secur
 - Mesh builders should own geometry and materials they create. Respect shared-material disposal flags.
 - Update docs when controls, persistence, architecture, or public project structure changes.
 
-## Validation today
+## Validation
 
-There is no automated test or lint suite yet. Current validation is manual:
+Automated checks live in `tests/`:
 
 ```sh
-make serve
+make test
+make smoke
+make check
 ```
 
-Then open the site, exercise the flows below, and check browser developer tools for console errors and failed requests.
+`make test` uses Node's built-in test runner. It covers the farming loop, presets, blueprint previews and scripts, snapshot/restore, save fixtures, malformed saves, and share round trips.
+
+`make smoke` starts a temporary static server and drives a browser through startup, mobile HUD, blueprint preview/queue/undo, script progress, timed Harvest Rush, requested-crop markers, plant → water → harvest, navigation counters, a 12×12 preset, a full 50-step script, and a 320px viewport. It needs the `agent-browser` CLI on `PATH`.
+
+The browser smoke test uses `window.mosslightDebug`, exposed by `src/main.js`, to inspect and drive deterministic state changes.
 
 ## Manual smoke checklist
 
@@ -63,6 +69,7 @@ Then open the site, exercise the flows below, and check browser developer tools 
 - Right-drag or middle-drag pans.
 - Wheel zooms.
 - Two-finger pinch works on a touch device or emulator.
+- Long-press then drag pans on a touch device.
 - `Q`, `E`, and `R` work.
 
 ### Farming
@@ -94,7 +101,7 @@ Then open the site, exercise the flows below, and check browser developer tools 
 
 ### Studio and media
 
-- Load each of the six presets.
+- Load each of the nine presets.
 - Expand land to a larger grid.
 - Toggle sandbox and hazards.
 - Trigger a celebration and a hazard.
@@ -159,9 +166,13 @@ git remote add origin <repository-url>
 git push -u origin main
 ```
 
+## GitHub Pages
+
+The repository deploys automatically from `main` through `.github/workflows/deploy.yml`. In GitHub, open **Settings → Pages** and choose **GitHub Actions** as the source. No build step or generated files are required.
+
 ## Static deployment
 
-Chill Farm can be served by any static host that supports:
+Mosslight can be served by any static host that supports:
 
 - HTTPS
 - Correct `Content-Type` for `.js` files

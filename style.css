@@ -216,6 +216,7 @@ body.photo-mode .inspector {
   box-shadow: 0 4px 16px rgba(120, 100, 70, 0.12);
   font-size: 12px;
   color: var(--ink-soft);
+  max-width: min(92vw, 560px);
   white-space: nowrap;
 }
 .eventtag[hidden] { display: none; }
@@ -230,6 +231,19 @@ body.photo-mode .inspector {
   background: rgba(254, 244, 248, 0.96);
 }
 .eventtag.celebration strong { color: #9e476e; }
+.eventtag.challenge {
+  border-color: #d5ad58;
+  background: rgba(255, 247, 221, 0.97);
+}
+.eventtag.challenge strong { color: #987025; }
+.eventtag.challenge span { font-variant-numeric: tabular-nums; }
+.eventtag.challenge.urgent {
+  border-color: #c75d48;
+  background: rgba(255, 235, 224, 0.98);
+  box-shadow: 0 4px 18px rgba(164, 72, 48, 0.2);
+}
+.eventtag.challenge.urgent strong { color: #a43e2d; }
+.eventtag.challenge.urgent span { color: #7f3529; font-weight: 700; }
 
 .modetag {
   position: fixed;
@@ -723,12 +737,67 @@ button.danger.armed {
   white-space: nowrap;
   flex: none;
 }
-#shoplist button:disabled, #buildlist button:disabled, .pillbtn:disabled {
+#shoplist button:disabled, #buildlist button:disabled, .presetlist button:disabled, .pillbtn:disabled {
   border-color: var(--paper-edge);
   background: transparent;
   color: var(--ink-soft);
   cursor: default;
 }
+
+.bp-actions { display: flex; gap: 6px; flex: none; }
+.bp-actions button { padding: 7px 10px; font-size: 11.5px; }
+
+.blueprintpreview {
+  margin-top: 9px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--accent);
+  border-radius: 12px;
+  background: rgba(125, 156, 83, 0.09);
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+.blueprintpreview[hidden] { display: none; }
+.blueprintpreview strong { color: var(--ink); }
+.bp-phase-list { margin: 5px 0 0; padding-left: 16px; }
+.bp-preview-close {
+  margin-top: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1.5px solid var(--paper-edge);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.buildplanbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 9px;
+  padding: 9px 11px;
+  border: 1.5px solid var(--paper-edge);
+  border-radius: 11px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
+.buildplanbtns { display: flex; gap: 6px; flex: none; }
+.buildplanbtns button {
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1.5px solid var(--paper-edge);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.buildplanbtns button:disabled { color: var(--ink-soft); cursor: default; }
 
 .studio-row {
   display: flex;
@@ -886,13 +955,121 @@ button:focus-visible {
 }
 
 @media (max-width: 720px) {
-  .eventtag { top: max(68px, calc(env(safe-area-inset-top) + 56px)); }
-  .top-right { flex-direction: column; align-items: flex-end; }
+  html, body { height: 100%; }
+  button { touch-action: manipulation; }
+
+  .hud { gap: 6px; padding: max(8px, env(safe-area-inset-top)) 8px 8px; }
+  .hud-top { flex-direction: column; align-items: stretch; }
+  .hud-bottom {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 0 8px max(8px, env(safe-area-inset-bottom));
+  }
+
+  .titlecard { padding: 7px 10px 8px; }
+  .titlecard h1 { font-size: 15px; }
+  .titlecard p { font-size: 10.5px; }
+  .title-row { gap: 5px; }
+  .tier-badge, .badge { font-size: 9.5px; padding: 2px 6px; }
+
+  .top-right {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .coincard { padding: 6px 9px; font-size: 13px; }
+  .coin { font-size: 15px; }
+  .camcontrols { gap: 0; padding: 2px; }
+  .camcontrols button { width: 32px; height: 32px; font-size: 15px; }
+
+  .eventtag {
+    top: max(108px, calc(env(safe-area-inset-top) + 98px));
+    max-width: calc(100vw - 16px);
+    border-radius: 14px;
+    white-space: normal;
+    text-align: center;
+    gap: 5px;
+    padding: 7px 11px;
+  }
+
+  .hint {
+    bottom: 148px;
+    max-width: calc(100vw - 20px);
+    font-size: 11.5px;
+    padding: 7px 12px;
+  }
+  .modetag {
+    bottom: 152px;
+    max-width: calc(100vw - 20px);
+    white-space: normal;
+    text-align: center;
+  }
+  .inspector { bottom: 152px; max-height: 46vh; overflow: auto; }
+  .tileinfo { display: none; }
+
+  .dock { width: 100%; max-width: 100%; padding: 5px; }
+  .dock-top { gap: 2px; padding: 0 0 4px; }
+  .dock-tabs { flex: 1; }
+  .dock-tabs .tab { flex: 1; padding: 7px 6px; font-size: 11px; }
+  .brushbtn { padding: 7px 9px; font-size: 11px; }
+  .seedbar {
+    gap: 4px;
+    padding: 4px 0 0;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+  }
+  .seed { min-width: 58px; padding: 8px 7px 6px; scroll-snap-align: start; }
+  .seed .name { font-size: 10.5px; }
+  .seed .cost { font-size: 10px; }
+  .shopbtn { align-self: flex-end; padding: 8px 14px; font-size: 12px; }
+
+  .photobar {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: calc(100vw - 16px);
+    gap: 5px;
+    padding: 7px;
+  }
+  .photobar > button { flex: 1; padding: 8px 6px; font-size: 11px; }
+
+  .sheet { padding: 8px; place-items: end center; }
+  .sheetcard {
+    width: 100%;
+    max-height: 88vh;
+    max-height: min(88dvh, 820px);
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 16px 14px max(14px, env(safe-area-inset-bottom));
+    border-radius: 18px 18px 0 0;
+  }
+  .sheetcard h2 { font-size: 18px; }
+  .sheetnote { font-size: 11.5px; }
+  .sheetcard h3 { margin: 14px 0 7px; }
+  #shoplist li, #buildlist li, #combolist li, #mergelist li, .presetlist li, .almanac-list li {
+    gap: 8px;
+    padding: 9px 10px;
+  }
+  .up-name { font-size: 12.5px; }
+  .up-desc { font-size: 11px; max-width: none; }
+  .presetlist li { flex-wrap: wrap; }
+  .bp-actions { width: 100%; }
+  .bp-actions button { flex: 1; }
+  .seg { width: 100%; }
+  .seg button { flex: 1; padding: 8px 6px; }
+  .buildplanbar { flex-wrap: wrap; }
+  .share-btns button { padding: 9px 6px; }
+  .postcard-actions button { padding: 11px 8px; }
 }
 
-@media (max-width: 560px) {
-  .hint { bottom: 120px; }
-  .seed { min-width: 56px; }
-  .dock { max-width: calc(100vw - 96px); }
-  .titlecard h1 { font-size: 15px; }
+@media (max-width: 400px) {
+  .titlecard h1 { font-size: 14px; }
+  .titlecard p { font-size: 10px; }
+  .camcontrols button { width: 29px; height: 31px; font-size: 14px; }
+  .coincard { padding: 6px 7px; }
+  .dock-tabs .tab { padding: 7px 4px; font-size: 10.5px; }
+  .seed { min-width: 54px; }
+  .hint { bottom: 140px; }
+  .modetag, .inspector { bottom: 144px; }
 }

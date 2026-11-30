@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Chill Farm — a cozy farm &amp; town diorama in your browser</title>
+<title>Mosslight — a cozy farm &amp; town diorama in your browser</title>
 <meta name="description" content="A tiny hand-drawn farm and hillside town diorama. Plant, water, build cottages and waterfalls, feed animals, watch the seasons turn." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236ea4ba'/%3E%3Cpath d='M8 38 32 26 56 38 32 52Z' fill='%239fb873'/%3E%3Cpath d='M20 34 32 28 44 34 32 40Z' fill='%23c4d79f'/%3E%3Cpath d='M25 29 32 24 39 29V37H25Z' fill='%23f6ecdc'/%3E%3Cpath d='M23 30 32 22 41 30Z' fill='%23c9795d'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -16,7 +17,7 @@
 <header class="hud hud-top">
   <div class="card titlecard">
     <div class="title-row">
-      <h1>Chill Farm</h1>
+      <h1>Mosslight</h1>
       <span class="tier-badge" id="tierbadge">Homestead · 10×10</span>
       <span class="badge" id="statusbadge" hidden></span>
     </div>
@@ -179,6 +180,8 @@
       <button type="button" data-event="party">Party</button>
       <button type="button" data-event="storm">Storm</button>
       <button type="button" data-event="fire">Fire</button>
+      <button type="button" data-event="harvest_rush">Harvest Rush</button>
+      <button type="button" data-event="market_order">Crop Order</button>
     </div>
 
     <h3>Time of day</h3>
@@ -206,6 +209,18 @@
 
     <h3>Grow a farm</h3>
     <ul class="presetlist" id="presetlist"></ul>
+
+    <h3>Blueprint scripts</h3>
+    <p class="sheetnote">Queue a prebuilt set. It builds one piece at a time as coins come in.</p>
+    <ul class="presetlist" id="blueprintlist"></ul>
+    <div class="blueprintpreview" id="blueprintpreview" hidden></div>
+    <div class="buildplanbar">
+      <span id="buildplanstatus">No script running</span>
+      <div class="buildplanbtns">
+        <button type="button" id="buildplanpause" disabled>Pause</button>
+        <button type="button" id="buildplancancel" disabled>Cancel</button>
+      </div>
+    </div>
 
     <h3>Share &amp; reset</h3>
     <div class="sharebox">
@@ -244,7 +259,7 @@
 window.addEventListener('error', (e) => {
   const box = document.createElement('pre');
   box.style.cssText = 'position:fixed;left:12px;top:80px;z-index:9999;max-width:90vw;padding:10px 12px;border-radius:8px;background:#4b443b;color:#fff;font:12px/1.4 monospace;white-space:pre-wrap';
-  box.textContent = `Chill Farm failed to start\n${e.message}\n${e.filename}:${e.lineno}`;
+  box.textContent = `Mosslight failed to start\n${e.message}\n${e.filename}:${e.lineno}`;
   document.body.appendChild(box);
 });
 </script>
