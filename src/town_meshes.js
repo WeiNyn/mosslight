@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { addInk, makeGlowDisc, toonMat } from './meshes.js';
+import { addInk, addRoofShingles, INK_SOFT_MAT, makeGlowDisc, toonMat } from './meshes.js';
 
 const BLOCK_PALETTES = [
   { wall: '#f6ecdc', roof: '#c9795d', trim: '#d9a88e' },
@@ -48,6 +48,13 @@ function addStreetDetails(group, type, y0, mats) {
     crate.position.set(0.34, y0 + 0.06, -0.35);
     addInk(crate, { soft: true });
     group.add(crate);
+
+    const lanternPost = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.22, 5), darkWoodMat);
+    lanternPost.position.set(0.36, y0 + 0.11, -0.2);
+    group.add(lanternPost);
+    const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), goldMat);
+    lantern.position.set(0.36, y0 + 0.24, -0.2);
+    group.add(lantern);
   }
 
   if (market || homes) {
@@ -74,6 +81,21 @@ function addStreetDetails(group, type, y0, mats) {
     bell.position.set(0.35, y0 + 0.16, 0.35);
     group.add(bell);
   }
+}
+
+function addFacadeMarks(group, y0, topY) {
+  const points = [];
+  const frontZ = 0.335;
+  const top = Math.min(topY - 0.12, y0 + 0.78);
+  for (const x of [-0.29, 0.29]) {
+    points.push(new THREE.Vector3(x, y0 + 0.06, frontZ), new THREE.Vector3(x, top, frontZ));
+  }
+  for (const y of [y0 + 0.09, y0 + 0.18]) {
+    points.push(new THREE.Vector3(-0.07, y, frontZ), new THREE.Vector3(0.07, y, frontZ));
+  }
+  const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), INK_SOFT_MAT);
+  group.add(lines);
+  return lines;
 }
 
 export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
@@ -197,6 +219,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       roof.position.set(cx, roofY + 0.15, cz);
       roof.castShadow = true;
       addInk(roof);
+      addRoofShingles(roof, 3);
       group.add(roof);
       if (level >= 2) {
         const dormer = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.16), bWallMat);
@@ -256,6 +279,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     roof.position.y = y0 + totalH + (level >= 3 ? 0.21 : 0.17);
     roof.castShadow = true;
     addInk(roof);
+    addRoofShingles(roof, 3);
     group.add(roof);
     snowCap = addSnowCap(group, y0 + totalH + 0.28, ctx.rowhouse ? 1.16 : 0.94, 0.8);
 
@@ -481,8 +505,14 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     roof.position.set(0, y0 + ch + 0.15, -0.05);
     roof.castShadow = true;
     addInk(roof);
+    addRoofShingles(roof, 3);
     group.add(roof);
     snowCap = addSnowCap(group, y0 + ch + 0.25, 0.9, 0.82);
+
+    const chim = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.1), stoneMat);
+    chim.position.set(-0.19, y0 + ch + 0.2, -0.14);
+    addInk(chim, { soft: true });
+    group.add(chim);
 
     const awning = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.04, 0.24), toonMat(themePal.roof));
     awning.position.set(0, y0 + 0.34, 0.28);
@@ -523,8 +553,14 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     roof.position.y = y0 + h + 0.17;
     roof.castShadow = true;
     addInk(roof);
+    addRoofShingles(roof, 3);
     group.add(roof);
     snowCap = addSnowCap(group, y0 + h + 0.27, 0.96, 0.88);
+
+    const chim = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 0.1), stoneMat);
+    chim.position.set(0.21, y0 + h + 0.18, -0.17);
+    addInk(chim, { soft: true });
+    group.add(chim);
 
     const sign = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.04), toonMat(themePal.roof));
     sign.position.set(0, y0 + h * 0.66, 0.32);
@@ -580,6 +616,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     roof.position.y = y0 + h1 + h2 + 0.19;
     roof.castShadow = true;
     addInk(roof);
+    addRoofShingles(roof, 3);
     group.add(roof);
     snowCap = addSnowCap(group, y0 + h1 + h2 + 0.3, 1.04, 0.96);
 
@@ -879,6 +916,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     roof.scale.set(1.2, 1, 0.92);
     roof.position.y = y0 + h + 0.15;
     addInk(roof);
+    addRoofShingles(roof, 3);
     group.add(roof);
     snowCap = addSnowCap(group, y0 + h + 0.24, 1.04, 0.82);
 
@@ -911,6 +949,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     roof.rotation.y = Math.PI / 4;
     roof.position.y = y0 + (level >= 2 ? 0.64 : 0.58);
     addInk(roof);
+    addRoofShingles(roof, 3);
     group.add(roof);
 
     const tw = new THREE.Mesh(new THREE.BoxGeometry(0.22, level >= 3 ? 0.56 : 0.4, 0.22), toonMat('#c95648'));
@@ -942,6 +981,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     roof.rotation.y = Math.PI / 4;
     roof.position.set(-0.1, y0 + 0.57, 0.04);
     addInk(roof);
+    addRoofShingles(roof, 3);
     group.add(roof);
     snowCap = addSnowCap(group, y0 + 0.64, 0.72, 0.72);
 
@@ -996,6 +1036,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     roof.scale.set(1.15, 1, 0.95);
     roof.position.set(0, y0 + (level >= 2 ? 0.59 : 0.51), -0.12);
     addInk(roof);
+    addRoofShingles(roof, 3);
     group.add(roof);
     snowCap = addSnowCap(group, y0 + (level >= 2 ? 0.68 : 0.6), 0.85, 0.72);
 
@@ -1056,6 +1097,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
   }
 
   addStreetDetails(group, type, y0, { stoneMat, woodMat, darkWoodMat, roofTerracotta, goldMat, winMat });
+  if (!['fountain', 'playground'].includes(type)) addFacadeMarks(group, y0, topMastY);
 
   if (level >= 3) {
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.2, 5), goldMat);

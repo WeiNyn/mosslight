@@ -66,14 +66,14 @@ export const GLOW_TEX = makeGlowTexture();
 export const INK_MAT = new THREE.LineBasicMaterial({
   color: INK_COLOR,
   transparent: true,
-  opacity: 0.48,
+  opacity: 0.55,
 });
 INK_MAT.userData = { shared: true };
 
 export const INK_SOFT_MAT = new THREE.LineBasicMaterial({
   color: INK_COLOR,
   transparent: true,
-  opacity: 0.27,
+  opacity: 0.34,
 });
 INK_SOFT_MAT.userData = { shared: true };
 
@@ -88,6 +88,37 @@ export function toonMat(color, extra = {}) {
     ...extra,
   });
   return m;
+}
+
+export function addRoofShingles(mesh, rows = 3) {
+  const params = mesh.geometry?.parameters;
+  if (!params || !params.radius || !params.height) return null;
+  const h = params.height;
+  const r = params.radius;
+  const points = [];
+  for (let row = 1; row <= rows; row++) {
+    const t = row / (rows + 1);
+    const y = h * (0.5 - t);
+    const rr = r * (1 - t) * 1.02;
+    const corners = [
+      new THREE.Vector3(-rr, y, -rr),
+      new THREE.Vector3(rr, y, -rr),
+      new THREE.Vector3(rr, y, rr),
+      new THREE.Vector3(-rr, y, rr),
+    ];
+    for (let i = 0; i < corners.length; i++) {
+      points.push(corners[i], corners[(i + 1) % corners.length]);
+    }
+  }
+  const peak = new THREE.Vector3(0, h * 0.52, 0);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      points.push(peak, new THREE.Vector3(sx * r * 1.01, -h * 0.49, sz * r * 1.01));
+    }
+  }
+  const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), INK_SOFT_MAT);
+  mesh.add(lines);
+  return lines;
 }
 
 export function addInk(mesh, { threshold = 22, soft = false } = {}) {
@@ -233,6 +264,7 @@ export function makeCottage3D(rand, mats, winMat, gridSize = 10) {
   roof.castShadow = true;
   roof.receiveShadow = true;
   addInk(roof);
+  addRoofShingles(roof, 3);
   group.add(roof);
 
   const snowCapGeom = new THREE.ConeGeometry(0.94, 0.36, 4);

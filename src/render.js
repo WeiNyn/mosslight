@@ -152,6 +152,8 @@ export function initWorld(canvas, fxLayer, {
   const comboMat = toonMat('#dec490');
   comboMat.userData.shared = true;
   const previewMat = new THREE.MeshBasicMaterial({ color: 0xe8a844, transparent: true, opacity: 0.8 });
+  const groundMarkMat = new THREE.LineBasicMaterial({ color: 0x5f7d52, transparent: true, opacity: 0.32 });
+  groundMarkMat.userData = { shared: true };
   const blockBaseY = -0.35;
 
   // Dynamic island state populated by rebuildIsland()
@@ -528,6 +530,16 @@ export function initWorld(canvas, fxLayer, {
         puddle.position.set(0.16, 0.06, 0.12);
         puddle.visible = false;
         tileMesh.add(puddle);
+
+        const groundMarks = new THREE.LineSegments(
+          new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(-0.31, 0.056, -0.24), new THREE.Vector3(-0.2, 0.056, -0.26),
+            new THREE.Vector3(0.18, 0.056, 0.27), new THREE.Vector3(0.3, 0.056, 0.23),
+            new THREE.Vector3(0.04, 0.056, -0.32), new THREE.Vector3(0.13, 0.056, -0.29),
+          ]),
+          groundMarkMat,
+        );
+        tileMesh.add(groundMarks);
 
         tileStates.push({
           x, y, h,
