@@ -26,3 +26,6 @@ coverage/
 # Browser test artifacts
 test-results/
 playwright-report/
+
+# Agent workspace notes
+.wcode/
