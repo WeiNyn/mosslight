@@ -12,7 +12,7 @@ import {
 } from './game.js';
 import {
   addInk, cellHeight, clearGroup, disposeObject3D, gridToWorld, halfOf,
-  makeBuilding3D, makeClothesline3D, makeComboProp3D, makeCottage3D,
+  makeBuilding3D, makeClothesline3D, makeComboProp3D, makeContactShadow, makeCottage3D,
   makeCrop3D, makeDecor3D, makeMergeProp3D, makePatchProp3D,
   makeTree3D, makeUpgradeProp3D, patternMat, toonMat, wobbleGeom,
 } from './meshes.js';
@@ -34,24 +34,24 @@ function slotFacing(id) {
 function seasonColors(si) {
   const winter = si === 3;
   return {
-    grass: ['#a8be83', '#9fb873', '#c2b27f', '#e2e6df'][si],
-    grassAlt: ['#9ab477', '#92ab6b', '#b5a56f', '#d5dbd3'][si],
-    soil: ['#a9825d', '#b08a61', '#a4764f', '#9e9789'][si],
-    soilWet: ['#74583f', '#7d5f42', '#6c4d36', '#716c60'][si],
+    grass: ['#a4b268', '#99aa60', '#c2a769', '#e2e6df'][si],
+    grassAlt: ['#8e9e56', '#869750', '#b1965c', '#d5dbd3'][si],
+    soil: ['#a9744f', '#ad7b53', '#9d6a46', '#9a9284'][si],
+    soilWet: ['#744d34', '#7a5338', '#68442e', '#6f695d'][si],
     cliff: winter ? '#c6c0b0' : '#c4a27a',
     skirtMid: winter ? '#d6d0c2' : '#d0b088',
     skirtDeep: winter ? '#aaa69a' : '#a78562',
-    canopy: winter ? '#ced7ce' : si === 2 ? '#b8864f' : '#6f8f58',
-    canopyAlt: winter ? '#b9c5b9' : si === 2 ? '#d29a55' : '#89a964',
-    trunk: '#8b6a4a',
-    water: winter ? '#a9c8d3' : '#78afc0',
-    ocean: winter ? '#94b8c6' : '#6ea4ba',
+    canopy: winter ? '#ced7ce' : si === 2 ? '#b87f44' : '#6a8c4c',
+    canopyAlt: winter ? '#b9c5b9' : si === 2 ? '#d09148' : '#85a35c',
+    trunk: '#6f4a2d',
+    water: winter ? '#a9c8d3' : '#5f95a0',
+    ocean: winter ? '#94b8c6' : '#588999',
     sand: winter ? '#dedbd0' : '#e8d6a8',
-    roof: winter ? '#d6b0a0' : '#c9795d',
-    skyTop: winter ? '#f2f4f1' : '#f7f1e3',
-    skyBot: winter ? '#e4ebe8' : '#e8eee5',
-    hemiSky: winter ? '#f3f7f8' : '#fff8e6',
-    hemiGround: winter ? '#c7c4ba' : '#cfb892',
+    roof: winter ? '#c89b8d' : '#b04a3c',
+    skyTop: winter ? '#f2f4f1' : '#fbf1da',
+    skyBot: winter ? '#e4ebe8' : '#e6d3b1',
+    hemiSky: winter ? '#f3f7f8' : '#fdf0d0',
+    hemiGround: winter ? '#c7c4ba' : '#b99f7d',
   };
 }
 
@@ -125,6 +125,91 @@ function makeGhost(group, valid) {
   return group;
 }
 
+function roadRibbon(curve, width, segments = 64) {
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const p = curve.getPoint(t);
+    const tangent = curve.getTangent(t).normalize();
+    const nx = -tangent.z;
+    const nz = tangent.x;
+    for (const side of [-1, 1]) {
+      positions.push(p.x + nx * width * 0.5 * side, p.y, p.z + nz * width * 0.5 * side);
+      uvs.push(side === -1 ? 0 : 1, t * 8);
+    }
+    if (i < segments) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function addCityBuildingDetails(group, type, seasonIdx) {
+  const box = new THREE.Box3().setFromObject(group);
+  const size = box.getSize(new THREE.Vector3());
+  const top = box.max.y;
+  const front = size.z * 0.5 + 0.06;
+  const brick = toonMat(seasonIdx === 3 ? '#b98b7d' : '#b96f56');
+  const cream = toonMat('#fff0cf');
+  const green = toonMat('#5f9f68');
+
+  if (['cottage', 'block', 'cafe', 'inn'].includes(type)) {
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.12), brick);
+    chimney.position.set(size.x * 0.22, top + 0.08, -size.z * 0.16);
+    chimney.castShadow = true;
+    addInk(chimney, { soft: true });
+    group.add(chimney);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.16), cream);
+    cap.position.set(chimney.position.x, top + 0.21, chimney.position.z);
+    group.add(cap);
+  }
+
+  if (['cafe', 'shop', 'inn', 'stall'].includes(type)) {
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(Math.min(0.52, size.x * 0.72), 0.05, 0.18), green);
+    awning.position.set(0, 0.43, front + 0.03);
+    awning.rotation.x = 0.18;
+    awning.castShadow = true;
+    addInk(awning, { soft: true });
+    group.add(awning);
+    for (let i = -1; i <= 1; i++) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.012, 0.18), cream);
+      stripe.position.set(i * 0.15, 0.462, front + 0.045);
+      stripe.rotation.x = 0.18;
+      group.add(stripe);
+    }
+  }
+
+  if (['cottage', 'cafe', 'inn'].includes(type)) {
+    const planter = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 0.1), brick);
+    planter.position.set(-0.12, 0.34, front);
+    group.add(planter);
+    for (let i = 0; i < 3; i++) {
+      const flower = new THREE.Mesh(new THREE.DodecahedronGeometry(0.045, 0), toonMat(['#e8a0b5', '#f2cf65', '#d7d9f0'][i]));
+      flower.position.set(-0.22 + i * 0.1, 0.41, front);
+      group.add(flower);
+    }
+  }
+
+  if (['shop', 'stall', 'cafe'].includes(type)) {
+    for (let i = 0; i < 2; i++) {
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), toonMat(i ? '#c99a62' : '#d8b47a'));
+      crate.position.set(0.18 + i * 0.16, 0.12, front + 0.12);
+      crate.rotation.y = i * 0.2;
+      crate.castShadow = true;
+      addInk(crate, { soft: true });
+      group.add(crate);
+    }
+  }
+}
+
 export function initWorld(canvas, fxLayer, {
   onAutoWater,
   onAutoPlant,
@@ -135,6 +220,19 @@ export function initWorld(canvas, fxLayer, {
   onFireExtinguished,
   onEncounterTip,
 } = {}) {
+  const cityDemo = document.body.classList.contains('city-demo');
+  const paletteFor = (si) => {
+    const c = seasonColors(si);
+    if (!cityDemo) return c;
+    return {
+      ...c,
+      grass: '#8fca68', grassAlt: '#83c15f', soil: '#b98757', soilWet: '#74583f',
+      cliff: '#c7a77d', skirtMid: '#d8b984', skirtDeep: '#b99568',
+      canopy: '#4f9d55', canopyAlt: '#70b85d', trunk: '#7b5538',
+      water: '#4fb7d4', ocean: '#58b6d6', sand: '#f2d795', roof: '#e45f4f',
+      skyTop: '#dff4ff', skyBot: '#c9ecf4', hemiSky: '#f4fbff', hemiGround: '#b9d39a',
+    };
+  };
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
@@ -148,11 +246,12 @@ export function initWorld(canvas, fxLayer, {
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 140);
 
-  const hemi = new THREE.HemisphereLight(0xfff8e6, 0xcfb892, 1.15);
+  const hemi = new THREE.HemisphereLight(0xfdf0d0, 0xb99f7d, 0.86);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xfff3db, 0.55);
+  const sun = new THREE.DirectionalLight(0xffeec2, 0.55);
   sun.castShadow = true;
+  sun.shadow.radius = 3;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -11.5;
   sun.shadow.camera.right = 11.5;
@@ -165,6 +264,11 @@ export function initWorld(canvas, fxLayer, {
   scene.add(sun);
   scene.add(sun.target);
 
+  // Cool reflected fill on the shaded side: gouache never reads as one warm wash.
+  const fill = new THREE.DirectionalLight(0xb9d3cf, 0.26);
+  fill.position.set(-9, 5, -7);
+  scene.add(fill);
+
   // Warm night point lights (cottage hearth + town/lantern cluster)
   const cottageLight = new THREE.PointLight(0xffcf78, 0, 7.5, 1.8);
   scene.add(cottageLight);
@@ -172,7 +276,7 @@ export function initWorld(canvas, fxLayer, {
   scene.add(townLight);
 
   let curSeason = -1;
-  const pal0 = seasonColors(0);
+  const pal0 = paletteFor(0);
   const mats = {
     grass: toonMat(pal0.grass),
     grassAlt: toonMat(pal0.grassAlt),
@@ -186,9 +290,9 @@ export function initWorld(canvas, fxLayer, {
     ocean: toonMat(pal0.ocean, { transparent: true, opacity: 0.92 }),
     sand: patternMat(pal0.sand, 'stone'),
     roof: patternMat(pal0.roof, 'shingles'),
-    wall: patternMat('#f6ecdc', 'plaster'),
-    wood: patternMat('#9c7c58', 'timber'),
-    stone: patternMat('#d8cbb2', 'stone'),
+    wall: patternMat('#f2e0b8', 'plaster'),
+    wood: patternMat('#6f4a2d', 'timber'),
+    stone: patternMat('#c6b18d', 'stone'),
     alpineStone: toonMat('#e5e8e6'),
     hay: toonMat('#e0c07a'),
     smoke: toonMat('#faf6ee', { transparent: true, opacity: 0.6 }),
@@ -247,10 +351,39 @@ export function initWorld(canvas, fxLayer, {
   let comboGroup = new THREE.Group();
   let patchGroup = new THREE.Group();
   let decorClusterGroup = new THREE.Group();
+  let cityCurveGroup = null;
+  let cityCurveGrid = 0;
   let clotheslines = [];
   let slotHitMeshes = [];
   let slotPadMeshes = [];
   let slotVisuals = [];
+  const doorState = new WeakMap();
+
+  function doorEntries() {
+    const out = [];
+    const add = (pivot) => {
+      if (!pivot) return;
+      let entry = doorState.get(pivot);
+      if (!entry) {
+        entry = { pivot, pos: new THREE.Vector3(), open: 0, openUntil: 0 };
+        doorState.set(pivot, entry);
+      }
+      out.push(entry);
+    };
+    for (const sv of slotVisuals) for (const pivot of sv.anim?.doors || []) add(pivot);
+    for (const ts of tileStates) for (const pivot of ts.buildingSlot?.built.anim?.doors || []) add(pivot);
+    return out;
+  }
+
+  function updateDoors(entries, now, dtSec) {
+    for (const d of entries) {
+      d.pivot.updateWorldMatrix(true, false);
+      d.pivot.getWorldPosition(d.pos);
+      const target = now < d.openUntil ? 1 : 0;
+      d.open += (target - d.open) * Math.min(1, dtSec * 9);
+      d.pivot.rotation.y = -d.open * 1.75;
+    }
+  }
   let previewStones = [];
   let pondCenter = new THREE.Vector3();
   let pondRipples = [];
@@ -713,6 +846,9 @@ export function initWorld(canvas, fxLayer, {
     // Cottage + hay
     cottage = makeCottage3D(rand, mats, cottageWinMat, N);
     islandGroup.add(cottage.group);
+    const cottageShadow = makeContactShadow(2.4, 2.1, 0.24);
+    cottageShadow.position.y = 0.014;
+    cottage.group.add(cottageShadow);
     cottageLight.position.set(cottage.group.position.x, cottage.group.position.y + 1.1, cottage.group.position.z + 0.3);
 
     const hayPos = gridToWorld(-1.5, -0.25, cellHeight(-2, 0, N), N);
@@ -721,6 +857,7 @@ export function initWorld(canvas, fxLayer, {
     hay.position.set(hayPos.x, hayPos.y + 0.14, hayPos.z);
     hay.castShadow = true;
     addInk(hay, { soft: true });
+    hay.visible = !cityDemo;
     islandGroup.add(hay);
 
     // Physical upgrade props
@@ -755,7 +892,7 @@ export function initWorld(canvas, fxLayer, {
 
     // Perimeter trees & small wildflower gardens
     const treeSpecs = [];
-    for (let i = 0; i < 30 + (N - 10) * 2; i++) {
+    for (let i = 0; i < (cityDemo ? 16 : 30 + (N - 10) * 2); i++) {
       const t = 0.04 + rand() * 0.92;
       const edge = i % 4;
       if (edge === 0) treeSpecs.push([-1.5 + t * (N + 3), -1.55 - rand() * 0.45, 0.78 + rand() * 0.45]);
@@ -769,6 +906,9 @@ export function initWorld(canvas, fxLayer, {
       const tr = makeTree3D(rand, gx, gy, sz, mats, N);
       islandGroup.add(tr);
       trees.push(tr);
+      const treeShadow = makeContactShadow(0.95, 0.95, 0.2);
+      treeShadow.position.set(tr.position.x, tr.position.y + 0.014, tr.position.z);
+      islandGroup.add(treeShadow);
       if (rand() < 0.68) {
         for (let i = 0; i < 4; i++) {
           const fx = gx + (rand() - 0.5) * 0.7;
@@ -1032,6 +1172,7 @@ export function initWorld(canvas, fxLayer, {
       makeSpan(-0.5, g, -0.5, g2, true, 'z', 0);
       makeSpan(N - 0.5, g, N - 0.5, g2, false, 'z', N - 1);
     }
+    fenceGroup.visible = !cityDemo;
   }
 
   rebuildIsland(10);
@@ -1051,6 +1192,8 @@ export function initWorld(canvas, fxLayer, {
     onFireExtinguished,
     onEncounterTip,
     gridSize: 10,
+    doors: doorEntries,
+    openDoor: (door, now) => { door.openUntil = Math.max(door.openUntil, now + 1700); },
   });
 
   /* ------------------------ ambient clouds, butterflies, stars, rain, snow */
@@ -1207,7 +1350,9 @@ export function initWorld(canvas, fxLayer, {
 
   function updateCamera(cam) {
     const aspect = viewW / viewH;
-    const baseSpan = Math.min(44, Math.max(15.6, 22.2 / Math.max(0.52, aspect))) + (curGridSize - 10) * 1.15;
+    const baseSpan = cityDemo
+      ? Math.min(36, Math.max(13.2, 18.2 / Math.max(0.52, aspect))) + (curGridSize - 10) * 0.9
+      : Math.min(44, Math.max(15.6, 22.2 / Math.max(0.52, aspect))) + (curGridSize - 10) * 1.15;
     const halfH = (baseSpan / cam.zoom) * 0.5;
     const halfW = halfH * aspect;
     camera.left = -halfW;
@@ -1371,7 +1516,7 @@ export function initWorld(canvas, fxLayer, {
   function syncSeason(si) {
     if (si === curSeason) return;
     curSeason = si;
-    const c = seasonColors(si);
+    const c = paletteFor(si);
     mats.grass.color.set(c.grass);
     mats.grassAlt.color.set(c.grassAlt);
     mats.cliff.color.set(c.cliff);
@@ -1431,7 +1576,7 @@ export function initWorld(canvas, fxLayer, {
     }
     lightningFlash = Math.max(0, lightningFlash - dtSec * 3.5);
 
-    const palC = seasonColors(si);
+    const palC = paletteFor(si);
     const stormDark = isStorm ? 0.45 : rainy ? 0.28 : 0;
     const topHex = mixHex(mixHex(palC.skyTop, '#6c808f', stormDark), '#1f2842', night * 0.72);
     const botHex = mixHex(mixHex(palC.skyBot, '#7c8f9c', stormDark), '#354368', night * 0.68);
@@ -1441,9 +1586,9 @@ export function initWorld(canvas, fxLayer, {
     const sunAngle = (t - 0.22) * Math.PI * 1.45;
     const sunElev = Math.max(4.5, Math.sin((t - 0.12) * Math.PI * 1.3) * 14);
     sun.position.set(Math.cos(sunAngle) * 14, sunElev, Math.sin(sunAngle) * 12);
-    sun.intensity = Math.max(0.25, 1.15 - night * 0.8 - (isStorm ? 0.34 : rainy ? 0.22 : 0)) + lightningFlash * 1.35;
+    sun.intensity = Math.max(0.25, 1.2 - night * 0.8 - (isStorm ? 0.34 : rainy ? 0.22 : 0)) + lightningFlash * 1.35;
     sun.color.set(warm > 0.1 ? mixHex('#fff3db', '#ffbe78', Math.min(1, warm)) : night > 0.4 ? '#9ab4e8' : '#fff3db');
-    hemi.intensity = Math.max(0.45, 0.88 - night * 0.38) + lightningFlash * 0.65;
+    hemi.intensity = Math.max(0.45, 0.86 - night * 0.38) + lightningFlash * 0.65;
 
     cottageLight.intensity = night * 1.15;
 
@@ -1811,6 +1956,29 @@ export function initWorld(canvas, fxLayer, {
             built.group.add(dmgOverlay.group);
           }
           built.dmgOverlay = dmgOverlay;
+          if (cluster) {
+            const xs = cluster.cells.map((c) => c.x);
+            const ys = cluster.cells.map((c) => c.y);
+            const cMinX = Math.min(...xs);
+            const cMaxX = Math.max(...xs);
+            const cMinY = Math.min(...ys);
+            const cMaxY = Math.max(...ys);
+            const clusterShadow = makeContactShadow(
+              cMaxX - cMinX + 0.94 + 0.35,
+              cMaxY - cMinY + 0.94 + 0.35,
+              0.22,
+            );
+            clusterShadow.position.set(
+              (cMinX + cMaxX) * 0.5 - cluster.lead.x,
+              0.014,
+              (cMinY + cMaxY) * 0.5 - cluster.lead.y,
+            );
+            built.group.add(clusterShadow);
+          } else {
+            const townShadow = makeContactShadow(1.12, 1.12, 0.22);
+            townShadow.position.y = 0.014;
+            built.group.add(townShadow);
+          }
           built.group.position.y = 0.05;
           ts.mesh.add(built.group);
           ts.buildingSlot = { sig: tbSig, built };
@@ -1943,6 +2111,9 @@ export function initWorld(canvas, fxLayer, {
             dmgOverlay = makeDamageOverlay3D();
             built.group.add(dmgOverlay.group);
           }
+          const slotShadow = makeContactShadow(1.45, 1.45, 0.22);
+          slotShadow.position.y = 0.014;
+          built.group.add(slotShadow);
           sv.anchor.add(built.group);
           sv.sig = sig;
           sv.anim = built.anim;
@@ -2139,7 +2310,9 @@ export function initWorld(canvas, fxLayer, {
     }
 
     // Living animals & villagers
-    living.update(state, animNow, dtSec, { t, night, season: si, rainy, pairs, evObj: dynEv });
+    const doors = doorEntries();
+    updateDoors(doors, animNow, dtSec);
+    living.update(state, animNow, dtSec, { t, night, season: si, rainy, pairs, evObj: dynEv, doors });
 
     // Hover preview stepping stones
     for (const st of previewStones) st.visible = false;
@@ -2303,7 +2476,7 @@ export function initWorld(canvas, fxLayer, {
     }
 
     const si = seasonOf(state);
-    const palC = seasonColors(si);
+    const palC = paletteFor(si);
     const t = timeOfDay(state);
     const rainy = weatherOf(state) === 2;
     const night = Math.min(1, smooth(0.88, 1, t) + (1 - smooth(0, 0.16, t)));

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mosslight — full asset library (Storybook Gouache)</title>
+<meta name="description" content="Every Mosslight asset rendered in the Storybook Gouache direction, reviewed one by one." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23a9744f'/%3E%3Cpath d='M8 38 32 26 56 38 32 52Z' fill='%23aab771'/%3E%3Cpath d='M25 29 32 24 39 29V37H25Z' fill='%23f4e4c3'/%3E%3Cpath d='M23 30 32 22 41 30Z' fill='%23b8574a'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./art-demo.css" />
+<link rel="stylesheet" href="./art-assets.css" />
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="masthead">
+  <p class="eyebrow">Mosslight · asset library</p>
+  <h1>Every asset,<br />one by one.</h1>
+  <p class="lede">
+    The whole game catalogue repainted in the Storybook Gouache direction — crops,
+    ring buildings, town buildings, decor, animals, villagers, boats, props. Pick any
+    piece to inspect it large, spin it, switch its variants, and mark it reviewed as
+    you go. Nothing here touches the live game.
+  </p>
+  <div class="masthead-row">
+    <div class="review-bar">
+      <span class="progress" id="progress" role="status" aria-live="polite">0 / 0 reviewed</span>
+      <button id="filter" type="button" class="pill" aria-pressed="false">Hide reviewed</button>
+      <button id="reset" type="button" class="pill pill-quiet">Clear marks</button>
+    </div>
+    <div class="controls">
+      <span class="hint">Click an asset to inspect</span>
+      <button id="motion" type="button" class="pill" aria-pressed="false">Pause motion</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div id="library" class="library" aria-label="Asset catalogue"></div>
+</main>
+
+<aside class="inspector" id="inspector" role="dialog" aria-modal="true" aria-labelledby="i-name" hidden>
+  <div class="inspector-card">
+    <div class="inspector-stage">
+      <canvas id="detail" aria-label="Selected asset preview"></canvas>
+      <button type="button" class="inspector-close" aria-label="Close asset inspector">Close</button>
+    </div>
+    <div class="inspector-meta">
+      <p class="tag" id="i-cat">Crops</p>
+      <h2 id="i-name">Carrot</h2>
+      <p class="i-note" id="i-note"></p>
+      <dl class="i-facts">
+        <div><dt>Height</dt><dd id="i-height">—</dd></div>
+        <div><dt>Footprint</dt><dd id="i-footprint">—</dd></div>
+      </dl>
+      <div class="chips" id="i-variants" aria-label="Variants"></div>
+      <div class="i-actions">
+        <button type="button" id="i-prev" class="pill">← Prev</button>
+        <button type="button" id="i-next" class="pill">Next →</button>
+      </div>
+      <button type="button" id="i-reviewed" class="review-toggle">Mark reviewed</button>
+      <p class="i-keys"><kbd>←</kbd> <kbd>→</kbd> step · <kbd>R</kbd> review · <kbd>Esc</kbd> close</p>
+    </div>
+  </div>
+</aside>
+
+<footer class="foot">
+  <p>
+    Library build 4. Same geometry as the game, repainted with the gouache material system:
+    wobbled vertices, brush grain, per-face pigment jitter, sepia hull outline.
+    Stackable town types show 1, 3 and max floors; the Stack House adds joined rows,
+    corners, cross junctions and skybridges. Joinable views reuse the game's cluster
+    builders across 2-tile, three-tile, depth, L-corner, 2×2 and mixed-height or
+    mixed-type arrangements. Waterfalls, stairs, fire and damage overlays still need
+    world context and are not part of this pass.
+  </p>
+  <p class="foot-links">
+    <a href="./art-demo.html">← Five style studies</a> · <a href="./index.html">Game</a>
+  </p>
+</footer>
+
+<script type="module" src="./src/artdemo/library-page.js?v=4"></script>
+</body>
+</html>

@@ -49,6 +49,36 @@ python3 -m http.server 8123
 
 Use a modern browser with WebGL 2 support. Serve the project over HTTP; opening `index.html` through `file://` does not work reliably with ES modules.
 
+## Art direction studies
+
+<http://localhost:8123/art-demo.html> renders one shared twelve-piece asset kit
+through five candidate art systems — Paper Diorama, Soft Clay, Storybook Gouache,
+Toy Plastic, and Dusk Woodblock. Each card compares the same layout, camera, and
+silhouettes; only palette, materials, outlines, lighting, and surface softness
+change. The demo is standalone and is not wired into the game.
+
+<http://localhost:8123/art-assets.html> is the review pass for the chosen
+Storybook Gouache direction: 84 game assets (crops, ring buildings, town
+buildings, decor, animals, villagers, boats, props) rendered one by one with
+variant switches, a mark-as-reviewed checklist saved in localStorage, and a
+prev/next flow. It reuses the game's own mesh builders and repaints them through
+`src/artdemo/gouache.js`; the library page never mutates game state. Library-only corrections
+(floating Lv 3 weathervanes, the coop's misplaced awning) live in
+`src/artdemo/patches.js`, and `src/artdemo/rebuilds.js` holds production-detail
+rebuilds — the coop and the town plaza have proposal views. Stackable town types
+carry Stacked (three tiers + dressed base), max-floor tiers, and — for the Stack
+House — joined row, corner, cross and skybridge states. Joinable ones carry
+Expanded scenario views (2-tile, three-tile, depth, L-corner, 2×2 and mixed
+heights or types for the landmark block, rowhouse and market row), so merged
+states can be reviewed too.
+
+The live game runs the same direction in its own materials (`src/meshes.js`):
+three-stop posterised ramp, brush-grain base map, palette harmonisation toward
+ochre / brick / olive, sepia hull rinds on large volumes, vertex wobble, and a
+cool reflected fill light. Joined town clusters decompose into rectangular
+masses, so L, 2×2 and plus-shaped blocks read as wings instead of one filled box,
+and landmark clusters grow a lower annex wing off the main build.
+
 ## Controls
 
 | Input | Action |

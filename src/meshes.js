@@ -1,15 +1,16 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { CROPS, STEP_H, tileHeight } from './content.js';
 import { rng32 } from './sketch.js';
-import { makeAwning, makeGableRoof, makeLantern, makeWindow } from './details.js';
+import { makeAwning, makeCurvedAwning, makeGableRoof, makeLantern, makeVine, makeWindow } from './details.js';
 import { PATTERN_TEX } from './patterns.js';
 
 export const HALF = 4.5;
-export const INK_COLOR = 0x4b443b;
+export const INK_COLOR = 0x3d261c;
 
 function makeToonGradient() {
   const data = new Uint8Array([
-    196, 196, 196, 255,
+    102, 102, 102, 255,
+    194, 194, 194, 255,
     255, 255, 255, 255,
   ]);
   const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
@@ -21,24 +22,50 @@ function makeToonGradient() {
   return tex;
 }
 
+/* Directional gouache brush grain instead of flat paper noise: horizontal
+ * brush bands, soft pigment dabs and light speckles, multiplied over the
+ * material colour so it must stay bright. */
 function makePaperTexture() {
-  const size = 64;
-  const data = new Uint8Array(size * size * 4);
-  const rand = rng32(0x5eed17);
-  for (let i = 0; i < size * size; i++) {
-    const v = 242 + Math.floor(rand() * 14);
-    data[i * 4] = v;
-    data[i * 4 + 1] = v;
-    data[i * 4 + 2] = v;
-    data[i * 4 + 3] = 255;
+  const size = 128;
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array(size * size * 4).fill(244), size, size, THREE.RGBAFormat);
+    tex.needsUpdate = true;
+    tex.userData = { shared: true };
+    return tex;
   }
-  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
+  const rand = rng32(0x91a3c);
+  for (let i = 0; i < 64; i++) {
+    const y = rand() * size;
+    const h = 2 + rand() * 11;
+    const alpha = 0.05 + rand() * 0.1;
+    ctx.fillStyle = rand() > 0.5
+      ? `rgba(90, 70, 45, ${alpha})`
+      : `rgba(255, 255, 255, ${alpha * 1.5})`;
+    ctx.fillRect(0, y, size, h);
+  }
+  for (let i = 0; i < 40; i++) {
+    const r = 6 + rand() * 22;
+    ctx.fillStyle = `rgba(120, 96, 66, ${0.02 + rand() * 0.05})`;
+    ctx.beginPath();
+    ctx.arc(rand() * size, rand() * size, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 700; i++) {
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.03 + rand() * 0.08})`;
+    ctx.fillRect(rand() * size, rand() * size, 1.5, 1.5);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 2);
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
+  tex.repeat.set(3, 3);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
   tex.userData = { shared: true };
   return tex;
@@ -68,20 +95,40 @@ export const GLOW_TEX = makeGlowTexture();
 export const INK_MAT = new THREE.LineBasicMaterial({
   color: INK_COLOR,
   transparent: true,
-  opacity: 0.55,
+  opacity: 0.62,
 });
 INK_MAT.userData = { shared: true };
 
 export const INK_SOFT_MAT = new THREE.LineBasicMaterial({
   color: INK_COLOR,
   transparent: true,
-  opacity: 0.34,
+  opacity: 0.42,
 });
 INK_SOFT_MAT.userData = { shared: true };
 
+/* Pull arbitrary game colours toward the warm ochre / brick / olive range so
+ * mixed palettes read as one painted world. Cached: colour set is small. */
+const HARMONIZED = new Map();
+
+export function harmonize(color) {
+  const key = typeof color === 'string' ? color : `#${new THREE.Color(color).getHexString()}`;
+  const hit = HARMONIZED.get(key);
+  if (hit) return hit;
+  const c = new THREE.Color(key);
+  const hsl = {};
+  c.getHSL(hsl);
+  let h = hsl.h * 360;
+  if (h > 55 && h < 170) h = 76 + (h - 55) * 0.12;
+  else if (h >= 170 && h <= 265) h = 186 + (h - 170) * 0.12;
+  c.setHSL((h % 360) / 360, hsl.s * 0.84, THREE.MathUtils.clamp(hsl.l, 0.26, 0.88));
+  const out = `#${c.getHexString()}`;
+  HARMONIZED.set(key, out);
+  return out;
+}
+
 export function toonMat(color, extra = {}) {
   const m = new THREE.MeshToonMaterial({
-    color,
+    color: harmonize(color),
     gradientMap: TOON_GRAD,
     map: PAPER_TEX,
     polygonOffset: true,
@@ -92,14 +139,111 @@ export function toonMat(color, extra = {}) {
   return m;
 }
 
-export function patternMat(color, pattern, extra = {}) {
-  return toonMat(color, { map: PATTERN_TEX[pattern], ...extra });
+/* Pattern maps (shingles, plaster, timber…) carry most of the surface detail.
+ * Blend each one with the gouache brush grain so that detail reads as painted
+ * instead of tiled. Cached: the pattern set is small. */
+const BLENDED_TEX = new Map();
+
+function blendPattern(patternName, strength = 0.65, repeat = 2) {
+  const key = `${patternName}|${strength}|${repeat}`;
+  const hit = BLENDED_TEX.get(key);
+  if (hit) return hit;
+  const source = PATTERN_TEX[patternName];
+  if (typeof document === 'undefined') return source;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
+
+  const grain = PAPER_TEX.image;
+  if (grain) {
+    ctx.globalAlpha = 0.85;
+    ctx.drawImage(grain, 0, 0, size, size);
+  }
+
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = strength;
+  if (source?.image) ctx.drawImage(source.image, 0, 0, size, size);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeat, repeat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  tex.userData = { shared: true };
+  BLENDED_TEX.set(key, tex);
+  return tex;
 }
 
-export function addInk(mesh, { threshold = 22, soft = false } = {}) {
-  const edges = new THREE.EdgesGeometry(mesh.geometry, threshold);
-  const lines = new THREE.LineSegments(edges, soft ? INK_SOFT_MAT : INK_MAT);
-  mesh.add(lines);
+export function patternMat(color, pattern, extra = {}) {
+  return toonMat(color, { map: blendPattern(pattern), ...extra });
+}
+
+/* One shared sepia rind for every big volume: the gouache silhouette is a
+ * thick warm outline, not a crisp ink edge. */
+export const HULL_MAT = new THREE.MeshBasicMaterial({
+  color: INK_COLOR,
+  side: THREE.BackSide,
+  transparent: true,
+  opacity: 0.76,
+  depthWrite: true,
+});
+HULL_MAT.userData = { shared: true };
+
+/* Wobble, per-face pigment jitter and the sepia rind, replacing the crisp ink
+ * line pass: the silhouette does the outlining now. */
+export function addInk(mesh, { threshold = 22, soft = false, tint = 0.075 } = {}) {
+  if (!mesh?.geometry?.attributes?.position) return mesh;
+  let geo = mesh.geometry;
+  if (geo.userData?.shared) {
+    geo = geo.clone();
+    geo.userData = { ...geo.userData, shared: false };
+    mesh.geometry = geo;
+  }
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const size = geo.boundingBox.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z);
+  if (maxDim > 0.14) {
+    wobbleGeom(geo, rng32(0x2b1f3d + geo.attributes.position.count), Math.min(0.016, maxDim * 0.015));
+    geo.computeBoundingBox();
+  }
+
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  if (tint > 0 && mats.some((mat) => mat?.isMeshToonMaterial)) {
+    tintGeom(geo, rng32(0x7a11c + geo.attributes.position.count), tint);
+    const next = mats.map((mat) => {
+      if (!mat?.isMeshToonMaterial || mat.vertexColors) return mat;
+      const cloned = mat.clone();
+      cloned.vertexColors = true;
+      cloned.userData = { ...cloned.userData, shared: false };
+      return cloned;
+    });
+    mesh.material = Array.isArray(mesh.material) ? next : next[0];
+  }
+
+  const flat = mats.some((mat) => mat?.isMeshBasicMaterial
+    || (mat?.transparent && (mat.opacity ?? 1) < 0.95));
+  if (maxDim > 0.2 && !flat) {
+    const hullGeo = geo.clone();
+    const centre = hullGeo.boundingBox.getCenter(new THREE.Vector3());
+    hullGeo.translate(-centre.x, -centre.y, -centre.z);
+    const hull = new THREE.Mesh(hullGeo, HULL_MAT);
+    const thickness = THREE.MathUtils.clamp(maxDim * 0.014, 0.006, 0.024);
+    hull.scale.setScalar(1 + (thickness * 2) / maxDim);
+    hull.position.copy(centre);
+    hull.castShadow = false;
+    hull.receiveShadow = false;
+    hull.renderOrder = -1;
+    hull.userData = { isHull: true };
+    mesh.add(hull);
+  }
   return mesh;
 }
 
@@ -118,7 +262,42 @@ export function wobbleGeom(geom, rand, amp = 0.04) {
     }
     pos.setXYZ(i, x + off[0], y + off[1], z + off[2]);
   }
+  pos.needsUpdate = true;
   geom.computeVertexNormals();
+  return geom;
+}
+
+/**
+ * Per-face pigment jitter, for a hand-mixed paint feel. Indexed geometry gets
+ * per-vertex mottling, non-indexed gets per-triangle patches.
+ */
+export function tintGeom(geom, rand, amount = 0.075) {
+  if (!geom?.attributes?.position) return geom;
+  const pos = geom.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const patch = () => [
+    1 + (rand() - 0.5) * 2 * amount,
+    1 + (rand() - 0.5) * 2 * amount * 0.85,
+    1 + (rand() - 0.5) * 2 * amount * 0.8,
+  ];
+  if (geom.index) {
+    for (let i = 0; i < pos.count; i++) {
+      const [r, g, b] = patch();
+      colors[i * 3] = r;
+      colors[i * 3 + 1] = g;
+      colors[i * 3 + 2] = b;
+    }
+  } else {
+    for (let i = 0; i < pos.count; i += 3) {
+      const [r, g, b] = patch();
+      for (let k = 0; k < 3 && i + k < pos.count; k++) {
+        colors[(i + k) * 3] = r;
+        colors[(i + k) * 3 + 1] = g;
+        colors[(i + k) * 3 + 2] = b;
+      }
+    }
+  }
+  geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geom;
 }
 
@@ -143,6 +322,59 @@ export function clearGroup(group) {
   }
 }
 
+/* Soft sepia contact shadow: a fixed ground patch instead of a cast shadow, so
+ * small props stay grounded without costing a shadow map pass. */
+function makeContactTexture() {
+  const size = 128;
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array(size * size * 4), size, size, THREE.RGBAFormat);
+    tex.needsUpdate = true;
+    tex.userData = { shared: true };
+    return tex;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(48, 38, 26, 0.62)');
+  g.addColorStop(0.5, 'rgba(48, 38, 26, 0.2)');
+  g.addColorStop(1, 'rgba(48, 38, 26, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  tex.userData = { shared: true };
+  return tex;
+}
+
+const CONTACT_TEX = makeContactTexture();
+const CONTACT_MATS = new Map();
+
+export function makeContactShadow(width, depth = width, opacity = 0.24) {
+  const key = opacity.toFixed(2);
+  let mat = CONTACT_MATS.get(key);
+  if (!mat) {
+    mat = new THREE.MeshBasicMaterial({
+      map: CONTACT_TEX,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      color: 0xffffff,
+    });
+    mat.userData = { shared: true };
+    CONTACT_MATS.set(key, mat);
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), mat);
+  m.rotation.x = -Math.PI / 2;
+  m.renderOrder = 2;
+  m.castShadow = false;
+  m.receiveShadow = false;
+  return m;
+}
+
 export function makeGlowDisc(radius = 0.9, color = 0xffdc7a) {
   const mat = new THREE.MeshBasicMaterial({
     map: GLOW_TEX || undefined,
@@ -157,6 +389,22 @@ export function makeGlowDisc(radius = 0.9, color = 0xffdc7a) {
   m.position.y = 0.06;
   m.visible = false;
   return m;
+}
+
+export function makeSwingDoor(material, w, h, d = 0.04) {
+  const pivot = new THREE.Group();
+  const recess = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.08, h * 1.08), toonMat('#44382f'));
+  recess.position.set(w * 0.5, 0, -0.024);
+  pivot.add(recess);
+  const leaf = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  leaf.position.set(w * 0.5, 0, 0);
+  leaf.castShadow = true;
+  addInk(leaf, { soft: true });
+  pivot.add(leaf);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(Math.min(0.014, w * 0.1), 5, 4), toonMat('#e7bc63'));
+  knob.position.set(w * 0.82, -0.02, d * 0.62);
+  pivot.add(knob);
+  return pivot;
 }
 
 export function halfOf(gridSize = 10) {
@@ -1001,7 +1249,14 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
   if (!ghost) addInk(pad, { soft: true });
   group.add(pad);
 
-  const anim = { type, slotId };
+  const anim = { type, slotId, doors: [] };
+  const addDoor = (mat, x, y, z, w, h, d = 0.04) => {
+    const pivot = makeSwingDoor(mat, w, h, d);
+    pivot.position.set(x - w * 0.5, y, z);
+    group.add(pivot);
+    anim.doors.push(pivot);
+    return pivot;
+  };
   let snowCap = null;
   let glowDisc = null;
 
@@ -1024,10 +1279,7 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
     group.add(roof);
     if (!ghost) snowCap = addSnowRoofCap(group, bh + 0.4, bw * 1.15, 0.88);
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.04), baseMat('#f6ecdc'));
-    door.position.set(0, 0.21, 0.37);
-    if (!ghost) addInk(door);
-    group.add(door);
+    addDoor(baseMat('#f6ecdc'), 0, 0.21, 0.37, 0.32, 0.34);
 
     if (!ghost) {
       const braceMat = baseMat('#f6ecdc');
@@ -1122,9 +1374,7 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
       group.add(wingRoof);
     }
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, 0.05), baseMat('#a0724c'));
-    door.position.set(0, 0.17, 0.36);
-    group.add(door);
+    addDoor(baseMat('#a0724c'), 0, 0.17, 0.36, 0.18, 0.28, 0.05);
 
     const win = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.05), ghost ? baseMat('#ffe28a') : winMat);
     win.position.set(0, th * 0.58, 0.29);
@@ -1211,9 +1461,7 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
       group.add(cart);
     }
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.32, 0.04), baseMat('#9f7048'));
-    door.position.set(-0.2, 0.19, 0.35);
-    group.add(door);
+    addDoor(baseMat('#9f7048'), -0.2, 0.19, 0.35, 0.2, 0.32);
 
     const win = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.04), ghost ? baseMat('#ffe28a') : winMat);
     win.position.set(0.16, 0.28, 0.35);
@@ -1472,9 +1720,7 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
       group.add(chim);
     }
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.04), baseMat('#9c7c58'));
-    door.position.set(-0.14, 0.19, 0.35);
-    group.add(door);
+    addDoor(baseMat('#9c7c58'), -0.14, 0.19, 0.35, 0.24, 0.3);
 
     const win = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.04), ghost ? baseMat('#ffe28a') : winMat);
     win.position.set(0.2, 0.3, 0.35);
@@ -1655,6 +1901,17 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
       lantern.position.set(x, 0.38, 0.43);
       group.add(lantern);
     }
+  }
+
+  if (!ghost && ['bakery', 'dairy', 'coop', 'belltower'].includes(type)) {
+    const awning = makeCurvedAwning(0.42, 0.13, baseMat('#a85845'), baseMat('#f6ecdc'));
+    awning.position.set(type === 'bakery' || type === 'dairy' ? -0.18 : 0, 0.42, 0.43);
+    group.add(awning);
+  }
+  if (!ghost && ['bakery', 'dairy', 'greenhouse', 'boathouse'].includes(type)) {
+    const vine = makeVine(0.42, baseMat('#6f9658'), baseMat('#6e553e'));
+    vine.position.set(0.3, 0.08, 0.37);
+    group.add(vine);
   }
 
   if (!ghost) {
@@ -1954,11 +2211,24 @@ export function makeVillagerMesh(tunicColor, opts = {}) {
   } = opts;
   const g = new THREE.Group();
   const isChild = outfit === 'child';
-  const scale = isChild ? 0.78 : 1;
+  const scale = isChild ? 0.95 : 1.22;
 
   const fig = new THREE.Group();
   fig.scale.setScalar(scale);
   g.add(fig);
+
+  const parts = {};
+  const skinMat = toonMat(skinColor);
+  const trouserMat = toonMat(outfit === 'noble' || outfit === 'groom' ? '#4a5260' : '#6e553e');
+  const shoeMat = toonMat('#4e3d2f');
+
+  function limb(parent, geometry, material, x, y, z) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    parent.add(mesh);
+    return mesh;
+  }
 
   const tunicMat = toonMat(
     outfit === 'baker' ? '#fbf6ea'
@@ -1978,6 +2248,28 @@ export function makeVillagerMesh(tunicColor, opts = {}) {
   body.castShadow = true;
   addInk(body, { soft: true });
   fig.add(body);
+
+  // Articulated arms: shoulder pivot -> sleeve -> hand.
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.062, 0.195, 0);
+    const sleeve = limb(arm, new THREE.CapsuleGeometry(0.018, 0.055, 2, 5), tunicMat, 0, -0.04, 0);
+    addInk(sleeve, { soft: true });
+    limb(arm, new THREE.SphereGeometry(0.017, 5, 4), skinMat, 0, -0.088, 0.004);
+    fig.add(arm);
+    parts[side < 0 ? 'armL' : 'armR'] = arm;
+  }
+
+  // Articulated legs: hip pivot -> trouser -> shoe.
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.03, 0.065, 0);
+    const trouser = limb(leg, new THREE.CapsuleGeometry(0.019, 0.05, 2, 5), trouserMat, 0, -0.04, 0);
+    addInk(trouser, { soft: true });
+    limb(leg, new THREE.BoxGeometry(0.038, 0.018, 0.06), shoeMat, 0, -0.086, 0.014);
+    fig.add(leg);
+    parts[side < 0 ? 'legL' : 'legR'] = leg;
+  }
 
   // Outfit-specific details
   if (outfit === 'farmer') {
@@ -2017,61 +2309,67 @@ export function makeVillagerMesh(tunicColor, opts = {}) {
     fig.add(cape);
   }
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.052, 7, 6), toonMat(skinColor));
-  head.position.y = 0.26;
-  fig.add(head);
+  const headPivot = new THREE.Group();
+  headPivot.position.y = 0.26;
+  fig.add(headPivot);
+  limb(headPivot, new THREE.SphereGeometry(0.052, 7, 6), skinMat, 0, 0, 0);
+  for (const ex of [-0.02, 0.02]) {
+    limb(headPivot, new THREE.SphereGeometry(0.007, 4, 3), toonMat('#4b443b'), ex, 0.008, 0.049);
+  }
+  parts.head = headPivot;
+  parts.torso = body;
 
   // Hats by outfit
   if (outfit === 'baker') {
     const toqueBase = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.04, 7), toonMat('#fbf6ea'));
-    toqueBase.position.y = 0.315;
-    fig.add(toqueBase);
+    toqueBase.position.y = 0.055;
+    headPivot.add(toqueBase);
     const toquePuff = new THREE.Mesh(new THREE.SphereGeometry(0.058, 7, 5), toonMat('#fbf6ea'));
-    toquePuff.position.y = 0.355;
+    toquePuff.position.y = 0.095;
     addInk(toquePuff, { soft: true });
-    fig.add(toquePuff);
+    headPivot.add(toquePuff);
   } else if (outfit === 'sailor') {
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.046, 0.035, 7), toonMat('#f6f3ea'));
-    cap.position.y = 0.31;
+    cap.position.y = 0.05;
     addInk(cap, { soft: true });
-    fig.add(cap);
+    headPivot.add(cap);
   } else if (outfit === 'firefighter') {
     const helm = new THREE.Mesh(new THREE.SphereGeometry(0.058, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.6), toonMat('#e2b144'));
-    helm.position.y = 0.28;
+    helm.position.y = 0.02;
     addInk(helm, { soft: true });
-    fig.add(helm);
+    headPivot.add(helm);
   } else if (outfit === 'groom') {
     const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.015, 8), toonMat('#323742'));
-    brim.position.y = 0.305;
+    brim.position.y = 0.045;
     const top = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.07, 8), toonMat('#323742'));
-    top.position.y = 0.345;
-    fig.add(brim, top);
+    top.position.y = 0.085;
+    headPivot.add(brim, top);
   } else if (outfit === 'bride') {
     const tiara = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.008, 4, 8), toonMat('#f5cb5c'));
     tiara.rotation.x = Math.PI / 2;
-    tiara.position.y = 0.31;
+    tiara.position.y = 0.05;
     const veil = new THREE.Mesh(
       new THREE.ConeGeometry(0.085, 0.18, 6),
       toonMat('#ffffff', { transparent: true, opacity: 0.72 }),
     );
-    veil.position.set(0, 0.23, -0.04);
+    veil.position.set(0, -0.03, -0.04);
     veil.rotation.x = 0.25;
-    fig.add(tiara, veil);
+    headPivot.add(tiara, veil);
   } else if (outfit === 'child') {
     const cap = new THREE.Mesh(new THREE.SphereGeometry(0.054, 6, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), toonMat(accentColor));
-    cap.position.y = 0.27;
+    cap.position.y = 0.01;
     fig.add(cap);
   } else if (outfit === 'noble') {
     const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.055, 0.03, 7), toonMat(accentColor));
-    beret.position.set(0.01, 0.31, 0);
+    beret.position.set(0.01, 0.05, 0);
     beret.rotation.z = -0.15;
     addInk(beret, { soft: true });
-    fig.add(beret);
+    headPivot.add(beret);
   } else {
     const hat = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.055, 8), toonMat(hatColor));
-    hat.position.y = 0.31;
+    hat.position.y = 0.05;
     addInk(hat, { soft: true });
-    fig.add(hat);
+    headPivot.add(hat);
   }
 
   let lanternMesh = null;
@@ -2132,7 +2430,7 @@ export function makeVillagerMesh(tunicColor, opts = {}) {
   hitbox.position.y = 0.18;
   g.add(hitbox);
 
-  return { group: g, hitbox, lanternMesh, rodMesh, seedSackMesh, scarfMesh, umbrellaMesh };
+  return { group: g, hitbox, parts, lanternMesh, rodMesh, seedSackMesh, scarfMesh, umbrellaMesh };
 }
 
 export function makeBirdMesh(color) {
@@ -2152,6 +2450,21 @@ export function makeBirdMesh(color) {
   rw.position.set(0.045, 0.05, 0);
   g.add(lw, rw);
   return { group: g, lw, rw };
+}
+
+function animalLegs(group, spots, mat, w, h, d = w) {
+  const legs = [];
+  for (const [x, z] of spots) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, h * 0.5, z);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.y = -h * 0.5;
+    mesh.castShadow = true;
+    pivot.add(mesh);
+    group.add(pivot);
+    legs.push(pivot);
+  }
+  return legs;
 }
 
 export function makeAnimalMesh(species) {
@@ -2188,13 +2501,7 @@ export function makeAnimalMesh(species) {
     const snout = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.05), toonMat('#e9b4b0'));
     snout.position.set(0, 0.21, 0.29);
     g.add(snout);
-    for (const lx of [-0.07, 0.07]) {
-      for (const lz of [-0.11, 0.11]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.11, 0.045), toonMat('#5e5044'));
-        leg.position.set(lx, 0.055, lz);
-        g.add(leg);
-      }
-    }
+    parts.legs = animalLegs(g, [[-0.07, -0.11], [0.07, -0.11], [-0.07, 0.11], [0.07, 0.11]], toonMat('#5e5044'), 0.045, 0.11, 0.045);
     parts.head = head;
   } else if (species === 'sheep') {
     const woolMat = toonMat('#faf6ea');
@@ -2208,13 +2515,7 @@ export function makeAnimalMesh(species) {
     head.position.set(0, 0.19, 0.16);
     addInk(head, { soft: true });
     g.add(head);
-    for (const lx of [-0.06, 0.06]) {
-      for (const lz of [-0.08, 0.08]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.09, 0.035), toonMat('#5e5044'));
-        leg.position.set(lx, 0.045, lz);
-        g.add(leg);
-      }
-    }
+    parts.legs = animalLegs(g, [[-0.06, -0.08], [0.06, -0.08], [-0.06, 0.08], [0.06, 0.08]], toonMat('#5e5044'), 0.035, 0.09, 0.035);
     parts.head = head;
   } else if (species === 'dog') {
     const fur = toonMat('#c9864c');
@@ -2233,6 +2534,8 @@ export function makeAnimalMesh(species) {
     tail.rotation.x = -0.5;
     g.add(tail);
     parts.tail = tail;
+    parts.head = head;
+    parts.legs = animalLegs(g, [[-0.04, -0.07], [0.04, -0.07], [-0.04, 0.07], [0.04, 0.07]], fur, 0.022, 0.07, 0.022);
   } else if (species === 'cat') {
     const fur = toonMat('#d99b56');
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.09, 3, 6), fur);
@@ -2255,6 +2558,8 @@ export function makeAnimalMesh(species) {
     tail.rotation.x = -0.35;
     g.add(tail);
     parts.tail = tail;
+    parts.head = head;
+    parts.legs = animalLegs(g, [[-0.03, -0.06], [0.03, -0.06], [-0.03, 0.06], [0.03, 0.06]], fur, 0.018, 0.055, 0.018);
   } else if (species === 'rabbit') {
     const fur = toonMat('#ece4d4');
     const body = new THREE.Mesh(new THREE.SphereGeometry(0.058, 6, 5), fur);
@@ -2271,7 +2576,11 @@ export function makeAnimalMesh(species) {
       const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.01, 0.05, 2, 4), fur);
       ear.position.set(ex, 0.155, 0.048);
       g.add(ear);
+      parts.ears = parts.ears || [];
+      parts.ears.push(ear);
     }
+    parts.head = head;
+    parts.legs = animalLegs(g, [[-0.03, -0.03], [0.03, -0.03], [-0.03, 0.04], [0.03, 0.04]], fur, 0.02, 0.05, 0.024);
   } else if (species === 'deer') {
     const fur = toonMat('#b68152');
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.18, 3, 6), fur);
@@ -2294,13 +2603,8 @@ export function makeAnimalMesh(species) {
       ant.rotation.z = ax < 0 ? 0.3 : -0.3;
       g.add(ant);
     }
-    for (const lx of [-0.045, 0.045]) {
-      for (const lz of [-0.09, 0.09]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.18, 0.028), fur);
-        leg.position.set(lx, 0.09, lz);
-        g.add(leg);
-      }
-    }
+    parts.legs = animalLegs(g, [[-0.045, -0.09], [0.045, -0.09], [-0.045, 0.09], [0.045, 0.09]], fur, 0.028, 0.18, 0.028);
+    parts.head = head;
   } else if (species === 'fox') {
     const fur = toonMat('#d9763b');
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.12, 3, 6), fur);
@@ -2319,6 +2623,8 @@ export function makeAnimalMesh(species) {
     tail.position.set(0, 0.12, -0.13);
     g.add(tail);
     parts.tail = tail;
+    parts.head = head;
+    parts.legs = animalLegs(g, [[-0.035, -0.07], [0.035, -0.07], [-0.035, 0.07], [0.035, 0.07]], fur, 0.022, 0.075, 0.022);
   } else if (species === 'frog') {
     const frogMat = toonMat('#72a854');
     const body = new THREE.Mesh(new THREE.SphereGeometry(0.048, 6, 5), frogMat);
@@ -2352,13 +2658,7 @@ export function makeAnimalMesh(species) {
       ear.position.set(ex, 0.21, 0.13);
       g.add(ear);
     }
-    for (const lx of [-0.045, 0.045]) {
-      for (const lz of [-0.07, 0.07]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.07, 0.032), toonMat('#6e553e'));
-        leg.position.set(lx, 0.035, lz);
-        g.add(leg);
-      }
-    }
+    parts.legs = animalLegs(g, [[-0.045, -0.07], [0.045, -0.07], [-0.045, 0.07], [0.045, 0.07]], toonMat('#6e553e'), 0.032, 0.07, 0.032);
     const tail = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.007, 4, 7), pink);
     tail.position.set(0, 0.14, -0.14);
     g.add(tail);
@@ -2385,13 +2685,7 @@ export function makeAnimalMesh(species) {
     head.position.set(0, 0.42, 0.23);
     addInk(head, { soft: true });
     g.add(head);
-    for (const lx of [-0.055, 0.055]) {
-      for (const lz of [-0.11, 0.11]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.16, 0.036), coat);
-        leg.position.set(lx, 0.08, lz);
-        g.add(leg);
-      }
-    }
+    parts.legs = animalLegs(g, [[-0.055, -0.11], [0.055, -0.11], [-0.055, 0.11], [0.055, 0.11]], coat, 0.036, 0.16, 0.036);
     const tail = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.16, 0.035), mane);
     tail.position.set(0, 0.18, -0.19);
     tail.rotation.x = 0.25;
@@ -2419,13 +2713,7 @@ export function makeAnimalMesh(species) {
       horn.rotation.x = -0.45;
       g.add(horn);
     }
-    for (const lx of [-0.04, 0.04]) {
-      for (const lz of [-0.08, 0.08]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.1, 0.026), toonMat('#7a6b5b'));
-        leg.position.set(lx, 0.05, lz);
-        g.add(leg);
-      }
-    }
+    parts.legs = animalLegs(g, [[-0.04, -0.08], [0.04, -0.08], [-0.04, 0.08], [0.04, 0.08]], toonMat('#7a6b5b'), 0.026, 0.1, 0.026);
     parts.head = head;
   } else if (species === 'goose') {
     const feather = toonMat('#fbf7ec');
@@ -2483,10 +2771,12 @@ export function makeAnimalMesh(species) {
     head.position.set(0, 0.045, 0.1);
     addInk(head, { soft: true });
     g.add(head);
+    parts.flippers = [];
     for (const [fx, fz] of [[-0.06, 0.05], [0.06, 0.05], [-0.06, -0.05], [0.06, -0.05]]) {
       const flip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.018, 0.03), toonMat('#8cb468'));
       flip.position.set(fx, 0.015, fz);
       g.add(flip);
+      parts.flippers.push(flip);
     }
     parts.head = head;
   } else if (species === 'alpaca') {
@@ -2510,13 +2800,7 @@ export function makeAnimalMesh(species) {
       ear.position.set(ex, 0.51, 0.12);
       g.add(ear);
     }
-    for (const lx of [-0.045, 0.045]) {
-      for (const lz of [-0.08, 0.08]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.13, 0.032), toonMat('#d5c2a6'));
-        leg.position.set(lx, 0.065, lz);
-        g.add(leg);
-      }
-    }
+    parts.legs = animalLegs(g, [[-0.045, -0.08], [0.045, -0.08], [-0.045, 0.08], [0.045, 0.08]], toonMat('#d5c2a6'), 0.032, 0.13, 0.032);
     parts.head = head;
   }
 

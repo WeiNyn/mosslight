@@ -41,7 +41,7 @@ html, body {
   inset: 0;
   pointer-events: none;
   z-index: 1;
-  opacity: 0.035;
+  opacity: 0.048;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.7'/%3E%3C/svg%3E");
 }
 
@@ -50,7 +50,8 @@ html, body {
   inset: 0;
   pointer-events: none;
   z-index: 1;
-  background: radial-gradient(circle at 50% 48%, rgba(90, 70, 45, 0) 62%, rgba(80, 62, 40, 0.10) 100%);
+  background: radial-gradient(125% 95% at 50% 42%, rgba(74, 48, 38, 0) 54%, rgba(74, 48, 38, 0.15) 100%);
+  mix-blend-mode: multiply;
 }
 
 .fx-layer {
@@ -953,6 +954,54 @@ button:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+
+/* Local city-style demo: brighter, denser, flatter than the paper diorama. */
+body.city-demo {
+  --paper: #f7fbff;
+  --paper-edge: #c8d8df;
+  --ink: #24384a;
+  --ink-soft: #607484;
+  --accent: #2f9e73;
+  --gold: #f2b544;
+  --danger: #d95d4f;
+  --clay: #e46f57;
+  --water: #4fb7d4;
+  --honey: #f4c65d;
+}
+body.city-demo .paper-grain,
+body.city-demo .vignette { display: none; }
+body.city-demo .card {
+  background: rgba(250, 253, 255, 0.95);
+  border: 1px solid rgba(36, 56, 74, 0.18);
+  border-radius: 8px;
+  box-shadow: 0 3px 12px rgba(36, 56, 74, 0.1);
+}
+body.city-demo .hud { padding-top: max(8px, env(safe-area-inset-top)); }
+body.city-demo .titlecard { padding: 6px 10px 7px; }
+body.city-demo .titlecard h1 { font-size: 15px; }
+body.city-demo .titlecard p { font-size: 10.5px; }
+body.city-demo .tier-badge,
+body.city-demo .badge { font-size: 9.5px; padding: 2px 6px; }
+body.city-demo .coincard { padding: 5px 9px; font-size: 14px; }
+body.city-demo .camcontrols { padding: 2px; }
+body.city-demo .camcontrols button { width: 26px; height: 25px; }
+body.city-demo .dock {
+  max-width: min(780px, calc(100vw - 100px));
+  padding: 4px;
+  background: rgba(250, 253, 255, 0.96);
+  border: 1px solid rgba(36, 56, 74, 0.18);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(36, 56, 74, 0.12);
+}
+body.city-demo .dock-top { padding-bottom: 3px; }
+body.city-demo .dock-tabs .tab { padding: 3px 8px; font-size: 10.5px; }
+body.city-demo .seedbar { gap: 3px; padding-top: 3px; border-top-color: rgba(36, 56, 74, 0.12); }
+body.city-demo .seed { min-width: 54px; padding: 4px 6px; gap: 1px; }
+body.city-demo .seed .swatch { width: 14px; height: 14px; }
+body.city-demo .seed .name { font-size: 10.5px; }
+body.city-demo .seed .cost { font-size: 9.5px; }
+body.city-demo .shopbtn { padding: 9px 14px; font-size: 12px; }
+body.city-demo .eventtag { border-radius: 8px; }
 
 @media (max-width: 720px) {
   html, body { height: 100%; }

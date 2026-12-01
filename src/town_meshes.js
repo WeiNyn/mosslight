@@ -1,10 +1,10 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { addInk, makeGlowDisc, toonMat } from './meshes.js';
+import { addInk, makeGlowDisc, makeSwingDoor, toonMat } from './meshes.js';
 import {
   makeAwning, makeArchedWindow, makeBalcony, makeBarrel, makeBayWindow, makeBanner,
-  makeChimneyPots, makeCrate, makeCross, makeDormer, makeFlowerBox, makeGableRoof,
-  makeLadder, makeLantern, makePlanter, makeRoseWindow, makeSign, makeClockFace,
-  makeTurret, makeWindow,
+  makeChimneyPots, makeCrate, makeCross, makeCurvedAwning, makeDormer, makeFlowerBox,
+  makeGableRoof, makeLadder, makeLantern, makePlanter, makeRoseWindow, makeSign, makeClockFace,
+  makeTurret, makeVine, makeWindow,
 } from './details.js';
 import { PATTERN_TEX } from './patterns.js';
 import { rng32 } from './sketch.js';
@@ -124,8 +124,9 @@ function makeCathedralBlock3D(cells, lead, winMat, seasonIdx, chapel) {
   const rows = maxY - minY + 1;
   const alongX = cols >= rows;
   const bays = Math.max(cols, rows);
+  const crossBays = Math.min(cols, rows);
   const length = bays * (chapel ? 0.8 : 0.92) - 0.04;
-  const naveW = chapel ? 0.48 : 0.56;
+  const naveW = (chapel ? 0.48 : 0.56) + (crossBays - 1) * 0.9;
   const aisleW = chapel ? 0.18 : 0.22;
   const span = naveW + aisleW * 2;
   const cx = (minX + maxX) * 0.5 - lead.x;
@@ -270,7 +271,8 @@ function makeClockTowerBlock3D(cells, lead, winMat, seasonIdx) {
   const alongX = maxX - minX >= maxY - minY;
   const bays = Math.max(maxX - minX + 1, maxY - minY + 1);
   const length = bays * 0.88 - 0.04;
-  const width = 0.66;
+  const crossBays = Math.min(maxX - minX, maxY - minY) + 1;
+  const width = 0.66 + (crossBays - 1) * 0.9;
   const cx = (minX + maxX) * 0.5 - lead.x;
   const cz = (minY + maxY) * 0.5 - lead.y;
   const h = 0.42 + Math.min(2, level - 1) * 0.06 + Math.min(2, floors - 1) * 0.08;
@@ -314,7 +316,7 @@ function makeClockTowerBlock3D(cells, lead, winMat, seasonIdx) {
   if (!alongX) annexRoof.rotation.y = Math.PI / 2;
   group.add(annexRoof);
 
-  const towerW = 0.46;
+  const towerW = 0.46 + (crossBays - 1) * 0.34;
   const towerH = 0.92 + Math.min(2, level - 1) * 0.12;
   const towerU = length * 0.5 - towerW * 0.58;
   const towerBase = 0.08 + h + 0.1;
@@ -335,17 +337,18 @@ function makeClockTowerBlock3D(cells, lead, winMat, seasonIdx) {
   group.add(cornice);
 
   const crownY = towerBase + towerH + 0.03;
-  const cap1 = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.22, 4), roofMat);
+  const capScale = towerW / 0.46;
+  const cap1 = new THREE.Mesh(new THREE.ConeGeometry(0.34 * capScale, 0.22 * capScale, 4), roofMat);
   cap1.rotation.y = Math.PI / 4;
-  place(cap1, towerU, 0, crownY + 0.1);
+  place(cap1, towerU, 0, crownY + 0.1 * capScale);
   addInk(cap1);
   group.add(cap1);
-  const cap2 = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.18, 4), roofMat);
+  const cap2 = new THREE.Mesh(new THREE.ConeGeometry(0.2 * capScale, 0.18 * capScale, 4), roofMat);
   cap2.rotation.y = Math.PI / 4;
-  place(cap2, towerU, 0, crownY + 0.3);
+  place(cap2, towerU, 0, crownY + 0.3 * capScale);
   group.add(cap2);
   const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), goldMat);
-  place(finial, towerU, 0, crownY + 0.44);
+  place(finial, towerU, 0, crownY + 0.44 * capScale);
   group.add(finial);
 
   const snowCap = addSnowCap(group, crownY + 0.42, Math.max(length, width) * 0.82, Math.min(length, width) * 0.9);
@@ -367,7 +370,7 @@ function makeCivicHallBlock3D(cells, lead, winMat, seasonIdx) {
   const alongX = maxX - minX >= maxY - minY;
   const bays = Math.max(maxX - minX + 1, maxY - minY + 1);
   const length = bays * 0.9 - 0.04;
-  const width = 0.7;
+  const width = 0.7 + (Math.min(maxX - minX, maxY - minY)) * 0.9;
   const cx = (minX + maxX) * 0.5 - lead.x;
   const cz = (minY + maxY) * 0.5 - lead.y;
   const h = 0.46 + Math.min(2, level - 1) * 0.07 + Math.min(2, floors - 1) * 0.09;
@@ -446,14 +449,28 @@ function makeCivicHallBlock3D(cells, lead, winMat, seasonIdx) {
   return { group, anim: {}, snowCap, glowDisc };
 }
 
-export function makeLandmarkBlock3D(cells, lead, winMat, seasonIdx) {
+export function makeLandmarkBlock3D(cells, lead, winMat, seasonIdx, opts = {}) {
+  const rects = rectPartition(cells);
+  if (rects.length > 1) {
+    const group = new THREE.Group();
+    const main = rects.reduce((a, b) => (b.length > a.length ? b : a), rects[0]);
+    for (const rect of rects) {
+      const part = makeLandmarkBlock3D(rect, rect[0], winMat, seasonIdx, { annex: rect !== main });
+      part.group.position.set(rect[0].x - lead.x, 0, rect[0].y - lead.y);
+      group.add(part.group);
+    }
+    return { group, anim: {}, snowCap: null, glowDisc: null };
+  }
+  const annex = Boolean(opts.annex);
   const group = new THREE.Group();
   const winter = seasonIdx === 3;
   const type = cells[0].type;
-  if (type === 'tower') return makeClockTowerBlock3D(cells, lead, winMat, seasonIdx);
-  if (type === 'townhall') return makeCivicHallBlock3D(cells, lead, winMat, seasonIdx);
-  if (type === 'church' || type === 'chapel') {
-    return makeCathedralBlock3D(cells, lead, winMat, seasonIdx, type === 'chapel');
+  if (!annex) {
+    if (type === 'tower') return makeClockTowerBlock3D(cells, lead, winMat, seasonIdx);
+    if (type === 'townhall') return makeCivicHallBlock3D(cells, lead, winMat, seasonIdx);
+    if (type === 'church' || type === 'chapel') {
+      return makeCathedralBlock3D(cells, lead, winMat, seasonIdx, type === 'chapel');
+    }
   }
   const maxLevel = Math.max(...cells.map((c) => c.level || 1));
   const maxFloors = Math.max(...cells.map((c) => c.floors || 1));
@@ -467,13 +484,15 @@ export function makeLandmarkBlock3D(cells, lead, winMat, seasonIdx) {
   const d = rows * 0.94 - 0.06;
   const cx = (minX + maxX) * 0.5 - lead.x;
   const cz = (minY + maxY) * 0.5 - lead.y;
-  const civic = type === 'townhall';
+  const civic = !annex && type === 'townhall';
   const stoneMat = patternMat(winter ? '#dad7ce' : '#d8cbb2', 'stone');
   const wallMat = patternMat(winter ? '#f2eee4' : (civic ? '#ead9c2' : '#e8e2d5'), 'plaster');
   const roofMat = patternMat(winter ? '#c8d6dc' : (civic ? '#a86472' : '#6f8594'), 'shingles');
   const trimMat = toonMat(civic ? '#c77c64' : '#b8ad96');
   const goldMat = toonMat('#e2b84a');
-  const h = 0.5 + Math.min(2, maxLevel - 1) * 0.08 + Math.min(2, maxFloors - 1) * 0.12;
+  const h = annex
+    ? 0.34
+    : 0.5 + Math.min(2, maxLevel - 1) * 0.08 + Math.min(2, maxFloors - 1) * 0.12;
   const roofH = 0.24;
 
   const podium = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.08, d + 0.08), stoneMat);
@@ -529,39 +548,42 @@ export function makeLandmarkBlock3D(cells, lead, winMat, seasonIdx) {
   roof.position.set(cx, 0.08 + h, cz);
   group.add(roof);
 
-  const towerH = type === 'tower' ? 0.62 : type === 'church' ? 0.52 : type === 'chapel' ? 0.44 : 0.36;
-  const tower = new THREE.Mesh(new THREE.BoxGeometry(0.32, towerH, 0.32), stoneMat);
-  tower.position.set(cx, 0.08 + h + roofH + towerH * 0.5 - 0.04, cz);
-  tower.castShadow = true;
-  addInk(tower);
-  group.add(tower);
+  let crownY = 0.08 + h + roofH - 0.04;
+  if (!annex) {
+    const towerH = type === 'tower' ? 0.62 : type === 'church' ? 0.52 : type === 'chapel' ? 0.44 : 0.36;
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.32, towerH, 0.32), stoneMat);
+    tower.position.set(cx, 0.08 + h + roofH + towerH * 0.5 - 0.04, cz);
+    tower.castShadow = true;
+    addInk(tower);
+    group.add(tower);
 
-  const crownY = 0.08 + h + roofH + towerH - 0.04;
-  if (type === 'church' || type === 'chapel') {
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.24, type === 'church' ? 0.3 : 0.24, 4), roofMat);
-    spire.rotation.y = Math.PI / 4;
-    spire.position.set(cx, crownY + 0.14, cz);
-    addInk(spire);
-    group.add(spire);
-    const cross = makeCross(0.14, goldMat);
-    cross.position.set(cx, crownY + 0.36, cz);
-    group.add(cross);
-  } else if (type === 'tower') {
-    const clock = makeClockFace(0.12, trimMat, goldMat);
-    clock.position.set(cx, crownY - towerH * 0.55, cz + 0.17);
-    group.add(clock);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.24, 8), roofMat);
-    cap.position.set(cx, crownY + 0.11, cz);
-    addInk(cap);
-    group.add(cap);
-  } else {
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.5), roofMat);
-    dome.position.set(cx, crownY + 0.03, cz);
-    addInk(dome, { soft: true });
-    group.add(dome);
-    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), goldMat);
-    bell.position.set(cx, crownY + 0.24, cz);
-    group.add(bell);
+    crownY = 0.08 + h + roofH + towerH - 0.04;
+    if (type === 'church' || type === 'chapel') {
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.24, type === 'church' ? 0.3 : 0.24, 4), roofMat);
+      spire.rotation.y = Math.PI / 4;
+      spire.position.set(cx, crownY + 0.14, cz);
+      addInk(spire);
+      group.add(spire);
+      const cross = makeCross(0.14, goldMat);
+      cross.position.set(cx, crownY + 0.36, cz);
+      group.add(cross);
+    } else if (type === 'tower') {
+      const clock = makeClockFace(0.12, trimMat, goldMat);
+      clock.position.set(cx, crownY - towerH * 0.55, cz + 0.17);
+      group.add(clock);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.24, 8), roofMat);
+      cap.position.set(cx, crownY + 0.11, cz);
+      addInk(cap);
+      group.add(cap);
+    } else {
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.5), roofMat);
+      dome.position.set(cx, crownY + 0.03, cz);
+      addInk(dome, { soft: true });
+      group.add(dome);
+      const bell = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), goldMat);
+      bell.position.set(cx, crownY + 0.24, cz);
+      group.add(bell);
+    }
   }
 
   const snowCap = addSnowCap(group, crownY + 0.2, Math.max(w, d) * 0.9, Math.min(w, d) * 0.9);
@@ -573,7 +595,14 @@ export function makeLandmarkBlock3D(cells, lead, winMat, seasonIdx) {
 
 export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
   const group = new THREE.Group();
-  const anim = {};
+  const anim = { doors: [] };
+  const addDoor = (mat, x, y, z, w, h, d = 0.03) => {
+    const pivot = makeSwingDoor(mat, w, h, d);
+    pivot.position.set(x - w * 0.5, y, z);
+    group.add(pivot);
+    anim.doors.push(pivot);
+    return pivot;
+  };
   let snowCap = null;
   let glowDisc = null;
   const winter = seasonIdx === 3;
@@ -639,9 +668,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
 
       // Windows / doors on exposed faces
       if (f === 0) {
-        const door = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.03), darkWoodMat);
-        door.position.set(cx - 0.12, fy + 0.11, maxZ + 0.015);
-        group.add(door);
+        addDoor(darkWoodMat, cx - 0.12, fy + 0.11, maxZ + 0.015, 0.14, 0.22);
         const shopWin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.03), winMat);
         shopWin.position.set(cx + 0.12, fy + 0.16, maxZ + 0.015);
         group.add(shopWin);
@@ -755,9 +782,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     addInk(chim, { soft: true });
     group.add(chim);
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.03), woodMat);
-    door.position.set(-0.12, y0 + 0.12, 0.3);
-    group.add(door);
+    addDoor(woodMat, -0.12, y0 + 0.12, 0.3, 0.14, 0.24);
 
     for (let f = 0; f < floors; f++) {
       const win = makeWindow(0.14, 0.12, winMat, darkWoodMat, darkWoodMat);
@@ -1029,9 +1054,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     bayWin.position.set(0.14, y0 + 0.18, 0.32);
     group.add(bayWin);
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.28, 0.04), darkWoodMat);
-    door.position.set(-0.18, y0 + 0.14, 0.31);
-    group.add(door);
+    addDoor(darkWoodMat, -0.18, y0 + 0.14, 0.31, 0.16, 0.28, 0.04);
 
     if (level >= 3) {
       const clock = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.04, 8), winMat);
@@ -1070,9 +1093,7 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     group.add(roof);
     snowCap = addSnowCap(group, y0 + h1 + h2 + 0.3, 1.04, 0.96);
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.04), darkWoodMat);
-    door.position.set(0, y0 + 0.12, 0.33);
-    group.add(door);
+    addDoor(darkWoodMat, 0, y0 + 0.12, 0.33, 0.18, 0.24, 0.04);
 
     for (const wx of [-0.2, 0.2]) {
       const wTop = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.04), winMat);
@@ -1671,6 +1692,17 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     }
   }
 
+  if (ctx.nearPath && !ctx.rowhouse) {
+    const stoop = makeCurvedAwning(0.4, 0.11, roofSlate, wallMat);
+    stoop.position.set(0, y0 + 0.36, 0.36);
+    group.add(stoop);
+  }
+  if (ctx.nearSquare) {
+    const vine = makeVine(0.5, toonMat('#6f9658'), darkWoodMat);
+    vine.position.set(0.36, y0 + 0.05, 0.36);
+    group.add(vine);
+  }
+
   glowDisc = makeGlowDisc(0.76);
   glowDisc.position.y = 0.025;
   group.add(glowDisc);
@@ -1678,29 +1710,44 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
   return { group, anim, snowCap, glowDisc };
 }
 
-function heightRuns(cells, heightOf) {
+/* Masses are boxes, so every run must be its own rectangle: an L cluster that
+ * flood-fills into one blob would build a solid block across the notch. */
+function rectPartition(cells) {
   const byKey = new Map(cells.map((c) => [`${c.x},${c.y}`, c]));
-  const seen = new Set();
-  const runs = [];
-  const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-  for (const cell of cells) {
-    const key = `${cell.x},${cell.y}`;
-    if (seen.has(key)) continue;
-    const h = heightOf(cell);
-    const run = [cell];
-    seen.add(key);
-    for (let i = 0; i < run.length; i++) {
-      for (const [dx, dy] of dirs) {
-        const nKey = `${run[i].x + dx},${run[i].y + dy}`;
-        const next = byKey.get(nKey);
-        if (!next || seen.has(nKey) || Math.abs(heightOf(next) - h) > 0.001) continue;
-        seen.add(nKey);
-        run.push(next);
+  const used = new Set();
+  const rects = [];
+  const free = (x, y) => byKey.has(`${x},${y}`) && !used.has(`${x},${y}`);
+  for (const cell of [...cells].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    if (used.has(`${cell.x},${cell.y}`)) continue;
+    let x1 = cell.x;
+    while (free(x1 + 1, cell.y)) x1 += 1;
+    let y1 = cell.y;
+    for (;;) {
+      let full = true;
+      for (let x = cell.x; x <= x1; x++) if (!free(x, y1 + 1)) { full = false; break; }
+      if (!full) break;
+      y1 += 1;
+    }
+    const rect = [];
+    for (let y = cell.y; y <= y1; y++) {
+      for (let x = cell.x; x <= x1; x++) {
+        used.add(`${x},${y}`);
+        rect.push(byKey.get(`${x},${y}`));
       }
     }
-    runs.push(run);
+    rects.push(rect);
   }
-  return runs;
+  return rects;
+}
+
+function heightRuns(cells, heightOf) {
+  const groups = new Map();
+  for (const cell of cells) {
+    const h = heightOf(cell).toFixed(3);
+    if (!groups.has(h)) groups.set(h, []);
+    groups.get(h).push(cell);
+  }
+  return [...groups.values()].flatMap(rectPartition);
 }
 
 export function makeRowHouse3D(cells, lead, winMat, seasonIdx) {
@@ -1715,8 +1762,6 @@ export function makeRowHouse3D(cells, lead, winMat, seasonIdx) {
   const maxX = Math.max(...cells.map((c) => c.x));
   const minY = Math.min(...cells.map((c) => c.y));
   const maxY = Math.max(...cells.map((c) => c.y));
-  const cx = (minX + maxX) * 0.5 - lead.x;
-  const cz = (minY + maxY) * 0.5 - lead.y;
   const w = maxX - minX + 0.94;
   const d = maxY - minY + 0.94;
   const padH = Math.max(...cells.map((c) => (c.level >= 3 ? 0.1 : c.level >= 2 ? 0.08 : 0.04)));
@@ -1726,11 +1771,24 @@ export function makeRowHouse3D(cells, lead, winMat, seasonIdx) {
   const darkWoodMat = patternMat('#6e553e', 'timber');
   const snowGroup = new THREE.Group();
 
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, padH, d + 0.04), stoneMat);
-  pad.position.set(cx, padH * 0.5, cz);
-  pad.receiveShadow = true;
-  addInk(pad, { soft: true });
-  group.add(pad);
+  for (const rect of rectPartition(cells)) {
+    const rMinX = Math.min(...rect.map((c) => c.x));
+    const rMaxX = Math.max(...rect.map((c) => c.x));
+    const rMinY = Math.min(...rect.map((c) => c.y));
+    const rMaxY = Math.max(...rect.map((c) => c.y));
+    const pad = new THREE.Mesh(
+      new THREE.BoxGeometry(rMaxX - rMinX + 0.98, padH, rMaxY - rMinY + 0.98),
+      stoneMat,
+    );
+    pad.position.set(
+      (rMinX + rMaxX) * 0.5 - lead.x,
+      padH * 0.5,
+      (rMinY + rMaxY) * 0.5 - lead.y,
+    );
+    pad.receiveShadow = true;
+    addInk(pad, { soft: true });
+    group.add(pad);
+  }
   group.add(snowGroup);
 
   function placeSide(mesh, side, off, y, x, z) {
@@ -1972,11 +2030,24 @@ export function makeMarketRow3D(cells, lead, winMat, seasonIdx) {
   const roofMat = patternMat(winter ? '#d2dce0' : theme.roof, 'shingles');
   const trimMat = toonMat(theme.trim);
 
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, y0, d + 0.04), stoneMat);
-  pad.position.set(cx, y0 * 0.5, cz);
-  pad.receiveShadow = true;
-  addInk(pad, { soft: true });
-  group.add(pad);
+  for (const rect of rectPartition(cells)) {
+    const rMinX = Math.min(...rect.map((c) => c.x));
+    const rMaxX = Math.max(...rect.map((c) => c.x));
+    const rMinY = Math.min(...rect.map((c) => c.y));
+    const rMaxY = Math.max(...rect.map((c) => c.y));
+    const pad = new THREE.Mesh(
+      new THREE.BoxGeometry(rMaxX - rMinX + 0.98, y0, rMaxY - rMinY + 0.98),
+      stoneMat,
+    );
+    pad.position.set(
+      (rMinX + rMaxX) * 0.5 - lead.x,
+      y0 * 0.5,
+      (rMinY + rMaxY) * 0.5 - lead.y,
+    );
+    pad.receiveShadow = true;
+    addInk(pad, { soft: true });
+    group.add(pad);
+  }
 
   if (stallOnly) {
     const counter = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, 0.22, 0.44), woodMat);

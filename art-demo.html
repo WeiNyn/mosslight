@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mosslight — five art direction studies</title>
+<meta name="description" content="Five candidate art directions for the Mosslight diorama, built from one shared asset kit." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236ea4ba'/%3E%3Cpath d='M8 38 32 26 56 38 32 52Z' fill='%239fb873'/%3E%3Cpath d='M25 29 32 24 39 29V37H25Z' fill='%23f6ecdc'/%3E%3Cpath d='M23 30 32 22 41 30Z' fill='%23c9795d'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./art-demo.css" />
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="masthead">
+  <p class="eyebrow">Mosslight · art direction study</p>
+  <h1>Five ways to draw the<br />same little town.</h1>
+  <p class="lede">
+    One asset kit — twelve pieces, from cottage to crop patch — rebuilt through five
+    candidate art systems. Same silhouettes, same layout, same camera. Only materials,
+    palette, line work, lighting and surface softness change.
+  </p>
+  <div class="masthead-row">
+    <ul class="inventory" aria-label="Assets in every set">
+      <li>Cottage</li><li>Shopfront</li><li>Round tree</li><li>Pine</li><li>Bush</li>
+      <li>Fence</li><li>Path</li><li>Pond</li><li>Lantern</li><li>Villager</li>
+      <li>Crop patch</li><li>Scatter</li>
+    </ul>
+    <div class="controls">
+      <span class="hint">Drag a card to rotate</span>
+      <button id="motion" type="button" aria-pressed="false">Pause motion</button>
+      <a class="pill-link" href="./art-assets.html">Asset library →</a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="sets" class="sets" aria-label="Art direction studies"></section>
+</main>
+
+<footer class="foot">
+  <p>
+    Demo only — these meshes are not wired into the game. Pick a direction and the
+    production asset pass rebuilds <code>meshes.js</code>, <code>town_meshes.js</code>
+    and the lighting rig around it.
+  </p>
+  <p class="foot-links"><a href="./index.html">← Back to the game</a></p>
+</footer>
+
+<script type="module" src="./src/artdemo/demo.js"></script>
+</body>
+</html>

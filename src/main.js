@@ -113,6 +113,9 @@ const el = {
   closepostcard: document.getElementById('closepostcard'),
 };
 
+const cityDemo = new URLSearchParams(window.location.search).get('demo') === 'city';
+if (cityDemo) document.body.classList.add('city-demo');
+
 const state = loadState();
 let loadedFromLink = false;
 if (window.location.hash.startsWith('#farm=')) {
@@ -123,6 +126,12 @@ if (window.location.hash.startsWith('#farm=')) {
   } catch {
     /* ignore malformed share hash */
   }
+}
+if (cityDemo) {
+  applyPreset(state, 'city_demo');
+  state.sandbox = true;
+  state.hazardsEnabled = false;
+  state.dynamicEvent = null;
 }
 advance(state, 0);
 
@@ -195,10 +204,13 @@ window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
 window.addEventListener('keydown', () => audio.unlock(), { once: true });
 document.addEventListener('visibilitychange', () => audio.setHidden(document.hidden));
 
-const DEFAULT_CAM = { yaw: Math.PI / 4, pitch: 0.62, zoom: 1.0, panX: 0, panZ: 0 };
+const DEFAULT_CAM = cityDemo
+  ? { yaw: Math.PI / 4, pitch: 0.82, zoom: 1.32, panX: 0, panZ: 0 }
+  : { yaw: Math.PI / 4, pitch: 0.62, zoom: 1.0, panX: 0, panZ: 0 };
 const PRESET_CAMERAS = {
   town: { zoom: 1.12, pitch: 0.58, panZ: 0.12 },
   island: { zoom: 1.08, pitch: 0.58, panX: 0.12 },
+  city_demo: { zoom: 1.32, pitch: 0.82 },
 };
 const cam = {
   ...DEFAULT_CAM,

@@ -1671,6 +1671,9 @@ export function applyPreset(state, presetId) {
   for (let i = 0; i < N * N; i++) {
     state.tiles.push(newTile(i % N, Math.floor(i / N), N, false));
   }
+  if (p.flat) {
+    for (const tile of state.tiles) tile.h = 1;
+  }
   for (const [x, y, h] of p.heights || []) {
     const t = tileAt(state, x, y);
     if (t) t.h = Math.max(0, Math.min(MAX_HEIGHT, h));

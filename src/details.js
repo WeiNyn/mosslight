@@ -1,15 +1,39 @@
 import * as THREE from '../vendor/three.module.min.js';
 
-const INK = new THREE.LineBasicMaterial({ color: 0x4b443b, transparent: true, opacity: 0.68 });
-const INK_SOFT = new THREE.LineBasicMaterial({ color: 0x4b443b, transparent: true, opacity: 0.42 });
-const SHINGLE_INK = new THREE.LineBasicMaterial({ color: 0x5c5146, transparent: true, opacity: 0.2 });
+/* Shared sepia rind for every closed volume: the gouache silhouette is a thick
+ * warm outline, not a crisp ink edge. Flat planes get nothing. */
+const HULL_MAT = new THREE.MeshBasicMaterial({
+  color: 0x3d261c,
+  side: THREE.BackSide,
+  transparent: true,
+  opacity: 0.74,
+  depthWrite: true,
+});
+HULL_MAT.userData = { shared: true };
 
-function ink(mesh, soft = false) {
-  const lines = new THREE.LineSegments(
-    new THREE.EdgesGeometry(mesh.geometry, soft ? 30 : 20),
-    soft ? INK_SOFT : INK,
-  );
-  mesh.add(lines);
+const SIZE = new THREE.Vector3();
+
+function ink(mesh) {
+  const geo = mesh.geometry;
+  if (!geo?.attributes?.position) return mesh;
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  geo.boundingBox.getSize(SIZE);
+  const maxDim = Math.max(SIZE.x, SIZE.y, SIZE.z);
+  const minDim = Math.min(SIZE.x, SIZE.y, SIZE.z);
+  if (maxDim <= 0.2 || minDim <= 0.015) return mesh;
+  if (mesh.material?.isMeshBasicMaterial) return mesh;
+  const hullGeo = geo.clone();
+  const centre = hullGeo.boundingBox.getCenter(new THREE.Vector3());
+  hullGeo.translate(-centre.x, -centre.y, -centre.z);
+  const hull = new THREE.Mesh(hullGeo, HULL_MAT);
+  const thickness = THREE.MathUtils.clamp(maxDim * 0.014, 0.006, 0.024);
+  hull.scale.setScalar(1 + (thickness * 2) / maxDim);
+  hull.position.copy(centre);
+  hull.castShadow = false;
+  hull.receiveShadow = false;
+  hull.renderOrder = -1;
+  hull.userData = { isHull: true };
+  mesh.add(hull);
   return mesh;
 }
 
@@ -51,24 +75,6 @@ export function makeGableRoof(w, d, h, roofMat, trimMat, gableMat = roofMat) {
     g.add(eave);
   }
   g.add(mesh(new THREE.BoxGeometry(w + 0.06, 0.04, 0.05), trimMat, 0, h + 0.01, 0));
-
-  const shingle = [];
-  const rows = 3;
-  for (let i = 0; i < rows; i++) {
-    const t = (i + 1) / (rows + 1);
-    const prev = i === 0 ? 0 : i / (rows + 1);
-    const z = hd * t;
-    const y = h * (1 - t);
-    shingle.push(-hw, y, z, hw, y, z, -hw, y, -z, hw, y, -z);
-    const step = 0.38;
-    for (let x = -hw + (i % 2) * step * 0.5; x < hw; x += step) {
-      shingle.push(x, h * (1 - prev), hd * prev, x, y, z);
-      shingle.push(x, h * (1 - prev), -hd * prev, x, y, -z);
-    }
-  }
-  const shingleGeom = new THREE.BufferGeometry();
-  shingleGeom.setAttribute('position', new THREE.Float32BufferAttribute(shingle, 3));
-  g.add(new THREE.LineSegments(shingleGeom, SHINGLE_INK));
   return g;
 }
 
@@ -244,6 +250,38 @@ export function makeAwning(w, d, roofMat, trimMat) {
     stripe.position.set(-w * 0.36 + i * (w * 0.144), 0.03, 0);
     stripe.rotation.x = 0.24;
     g.add(stripe);
+  }
+  return g;
+}
+
+export function makeCurvedAwning(w, d, roofMat, trimMat) {
+  const g = new THREE.Group();
+  const canopy = mesh(new THREE.SphereGeometry(1, 12, 6, 0, Math.PI, 0, Math.PI * 0.5), roofMat);
+  canopy.scale.set(w * 0.5, d, 0.13);
+  g.add(canopy);
+  for (let i = 0; i < 6; i++) {
+    const scallop = mesh(new THREE.SphereGeometry(0.028, 5, 4), trimMat);
+    scallop.position.set(-w * 0.4 + i * w * 0.16, -0.01, d * 0.92);
+    scallop.scale.set(1, 0.5, 0.6);
+    g.add(scallop);
+  }
+  return g;
+}
+
+export function makeVine(height, leafMat, stemMat) {
+  const g = new THREE.Group();
+  const pts = [];
+  for (let i = 0; i <= 5; i++) pts.push(new THREE.Vector3(Math.sin(i * 1.05) * 0.045, (i / 5) * height, 0));
+  const curve = new THREE.CatmullRomCurve3(pts);
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.008, 4, false), stemMat));
+  for (let i = 0; i < 6; i++) {
+    const t = 0.12 + i * 0.15;
+    const p = curve.getPoint(t);
+    const leaf = mesh(new THREE.SphereGeometry(0.026, 5, 4), leafMat);
+    leaf.position.set(p.x + (i % 2 ? 0.035 : -0.035), p.y, 0.012);
+    leaf.scale.set(1, 0.6, 0.35);
+    leaf.rotation.z = i % 2 ? -0.5 : 0.5;
+    g.add(leaf);
   }
   return g;
 }

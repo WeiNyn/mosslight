@@ -34,6 +34,17 @@ test('building rotation persists through saves, shares, and inspector changes', 
   assert.equal(loaded.buildings[0].rotation, 270);
 });
 
+test('city demo is a dense flat market district', () => {
+  const s = createState();
+  assert.equal(applyPreset(s, 'city_demo'), true);
+  assert.equal(s.gridSize, 12);
+  assert.ok(s.tiles.every((t) => t.h === 1));
+  assert.ok(s.tiles.filter((t) => t.building).length >= 50);
+  assert.ok(s.tiles.filter((t) => t.decor === 'road_cobble' || t.decor === 'road_brick').length >= 50);
+  assert.equal(s.tiles.filter((t) => t.crop).length, 8);
+  assert.ok(s.tiles.every((t) => !(t.building && t.decor)));
+});
+
 test('starter farm has a composed approach and garden without blocking crops', () => {
   const s = createState();
   const crops = s.tiles.filter((t) => t.crop);

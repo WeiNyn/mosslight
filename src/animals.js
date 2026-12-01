@@ -9,6 +9,62 @@ function lerpExp(a, b, rate, dtSec) {
   return a + (b - a) * (1 - Math.exp(-dtSec * rate));
 }
 
+function poseAnimal(a, moving, now, dtSec, speed) {
+  const p = a.parts;
+  if (!p) return;
+  if (moving && dtSec > 0) a.gait = (a.gait || 0) + dtSec * speed * 9;
+  const gait = a.gait || 0;
+  const amp = moving ? 0.5 : 0.06;
+  if (p.legs) {
+    p.legs.forEach((leg, i) => {
+      const phase = i === 0 || i === 3 ? gait : gait + Math.PI;
+      leg.rotation.x = Math.sin(phase) * amp;
+      leg.rotation.z = Math.sin(phase + Math.PI * 0.5) * amp * 0.18;
+    });
+  }
+  if (p.tail) {
+    const wag = now < a.hopUntil || a.feedTarget ? 16 : 6;
+    p.tail.rotation.z = Math.sin((now / 1000) * wag) * 0.35;
+    p.tail.rotation.x += (Math.sin(now / 640) * 0.08 - p.tail.rotation.x) * Math.min(1, dtSec * 5);
+  }
+  if (p.head) {
+    p.head.rotation.x = (moving ? Math.sin(gait * 0.5) * 0.08 : Math.max(0, Math.sin(now / 900 + a.x)) * 0.16);
+    p.head.rotation.y = Math.sin(now / 1700 + a.x * 2) * (moving ? 0.06 : 0.18);
+  }
+  if (p.ears) p.ears.forEach((ear, i) => { ear.rotation.z = Math.sin(now / 520 + i) * 0.12; });
+  if (p.flippers) p.flippers.forEach((f, i) => { f.rotation.y = Math.sin(now / 500 + i * Math.PI) * 0.25; });
+}
+
+function poseVillager(v, mode, now, dtSec) {
+  const p = v.parts;
+  if (!p) return;
+  if (mode === 'walk' && dtSec > 0) v.gait = (v.gait || 0) + dtSec * (v.speed || 1) * 8;
+  const gait = v.gait || 0;
+  const moving = mode === 'walk';
+  const swing = moving ? Math.sin(gait) : Math.sin(now / 1100 + (v.x || 0)) * 0.12;
+  if (p.armL) {
+    p.armL.rotation.x = mode === 'fish' ? -1.05 : mode === 'chat' ? -1.35 + Math.sin(now / 160) * 0.35 : swing * 0.7;
+    p.armL.rotation.z = mode === 'chat' ? -0.2 : 0.08;
+  }
+  if (p.armR) {
+    p.armR.rotation.x = mode === 'fish' ? -0.8 : mode === 'carry' ? -0.55 : -swing * 0.7;
+    p.armR.rotation.z = -0.08;
+  }
+  if (p.legL) {
+    p.legL.rotation.x = mode === 'sit' ? -1.15 : swing * 0.62;
+    p.legL.rotation.z = 0;
+  }
+  if (p.legR) {
+    p.legR.rotation.x = mode === 'sit' ? -1.05 : -swing * 0.62;
+    p.legR.rotation.z = 0;
+  }
+  if (p.head) {
+    p.head.rotation.x = moving ? Math.sin(gait * 0.5) * 0.05 : Math.sin(now / 1300) * 0.04;
+    p.head.rotation.y = mode === 'chat' ? Math.sin(now / 240) * 0.28 : Math.sin(now / 1900 + (v.z || 0)) * 0.12;
+  }
+  if (p.torso) p.torso.rotation.x = moving ? 0.06 : 0;
+}
+
 export function initLivingWorld({
   worldGroup,
   pondCenter,
@@ -17,6 +73,8 @@ export function initLivingWorld({
   gridToWorld,
   surfaceY,
   spawnFx,
+  doors = () => [],
+  openDoor = () => {},
   onAutoWater,
   onAutoPlant,
   onAutoHarvest,
@@ -715,17 +773,21 @@ export function initLivingWorld({
     a.y = dtSec > 0 ? lerpExp(a.y, ty, 12, dtSec) : ty;
     a.group.position.set(a.x, a.y + bob, a.z);
 
-    if (a.parts?.tail) {
-      const wagSp = now < a.hopUntil || a.feedTarget ? 18 : 6;
-      a.parts.tail.rotation.z = Math.sin((now / 1000) * wagSp) * 0.35;
-    }
-    if (a.parts?.head && navState === 'arrived') {
-      a.parts.head.rotation.x = Math.max(0, Math.sin(now / 900 + a.x)) * 0.25;
-    }
+    poseAnimal(a, navState === 'moving', now, dtSec, sp);
   }
 
   /* -------------------------------------------------------------- update */
-  function update(state, now, rawDtSec, { t, night, season, rainy, pairs, evObj }) {
+  function nearestDoor(doors, x, z) {
+    let best = null;
+    let bestD = 3.2;
+    for (const d of doors) {
+      const dist = Math.hypot(d.pos.x - x, d.pos.z - z);
+      if (dist < bestD) { best = d; bestD = dist; }
+    }
+    return best;
+  }
+
+  function update(state, now, rawDtSec, { t, night, season, rainy, pairs, evObj, doors = [] }) {
     const effSpeed = state.speed === 0 ? 0 : state.speed === 2 ? 2 : 1;
     const dtSec = rawDtSec * effSpeed;
     const N = gridOf(state);
@@ -987,6 +1049,27 @@ export function initLivingWorld({
       }
       if (!v.group.visible) continue;
 
+      if (v.doorVisit?.phase === 'inside') {
+        v.group.visible = false;
+        if (now < v.doorVisit.until) continue;
+        const d = v.doorVisit.door;
+        const dirX = v.x - d.pos.x;
+        const dirZ = v.z - d.pos.z;
+        const len = Math.hypot(dirX, dirZ) || 1;
+        v.x = d.pos.x + (dirX / len) * 0.45;
+        v.z = d.pos.z + (dirZ / len) * 0.45;
+        v.y = surfaceY(state, v.x, v.z);
+        v.group.position.set(v.x, v.y, v.z);
+        v.group.visible = true;
+        v.nav = null;
+        v.wait = 0.2;
+        v.tx = v.x + (Math.random() - 0.5) * 1.4;
+        v.tz = v.z + (Math.random() - 0.5) * 1.4;
+        v.doorCooldown = now + 24000;
+        v.doorVisit = null;
+        openDoor(d, now);
+      }
+
       if (v.lanternMesh) v.lanternMesh.visible = night > 0.45;
       if (v.scarfMesh) v.scarfMesh.visible = season === 3;
       if (v.umbrellaMesh) v.umbrellaMesh.visible = rainy;
@@ -1043,6 +1126,7 @@ export function initLivingWorld({
         if (p) v.group.rotation.y = Math.atan2(p.x - v.x, p.z - v.z);
         const bob = effSpeed > 0 ? Math.abs(Math.sin(now / 180)) * 0.03 : 0;
         v.group.position.set(v.x, v.y + bob, v.z);
+        poseVillager(v, 'chat', now, dtSec);
         continue;
       }
 
@@ -1056,6 +1140,7 @@ export function initLivingWorld({
         const bob = effSpeed > 0 ? Math.abs(Math.sin(now / 140)) * 0.03 : 0;
         const hop = now < v.hopUntil ? Math.abs(Math.sin((v.hopUntil - now) / 110)) * 0.14 : 0;
         v.group.position.set(v.x, v.y + bob + hop, v.z);
+        poseVillager(v, 'walk', now, dtSec);
       } else if (navState === 'arrived') {
         // Arrived at target!
         if (v.role === 'firefighter' && fireActive && onFireExtinguished) {
@@ -1075,7 +1160,30 @@ export function initLivingWorld({
         v.y = dtSec > 0 ? lerpExp(v.y, targetY, 12, dtSec) : targetY;
         const hop = now < v.hopUntil ? Math.abs(Math.sin((v.hopUntil - now) / 110)) * 0.14 : 0;
         v.group.position.set(v.x, v.y + hop, v.z);
+        poseVillager(v, v.seated ? 'sit' : v.fishing ? 'fish' : v.carryingSeeds ? 'carry' : 'idle', now, dtSec);
         if (v.seated) v.group.rotation.y = 0;
+        if (v.doorVisit?.phase === 'enter') {
+          v.doorVisit.phase = 'inside';
+          v.doorVisit.until = now + 4200 + Math.random() * 5200;
+          v.group.visible = false;
+          openDoor(v.doorVisit.door, now);
+          continue;
+        }
+        if (!v.pendingTask && v.role !== 'firefighter' && v.role !== 'wedding'
+          && now > (v.doorCooldown || 0) && Math.random() < 0.16) {
+          const d = nearestDoor(doors, v.x, v.z);
+          if (d) {
+            const dirX = v.x - d.pos.x;
+            const dirZ = v.z - d.pos.z;
+            const len = Math.hypot(dirX, dirZ) || 1;
+            v.doorVisit = { door: d, phase: 'enter', until: 0 };
+            v.tx = d.pos.x + (dirX / len) * 0.42;
+            v.tz = d.pos.z + (dirZ / len) * 0.42;
+            v.wait = 0.2;
+            openDoor(d, now);
+            continue;
+          }
+        }
         if (v.rodMesh) v.rodMesh.visible = Boolean(v.fishing && isSunset && !rainy);
         if (dtSec > 0 && v.role !== 'firefighter' && v.role !== 'wedding') {
           v.wait -= dtSec;
@@ -1196,6 +1304,7 @@ export function initLivingWorld({
       const dx = (pb.x - pa.x) * courier.dir;
       const dz = (pb.z - pa.z) * courier.dir;
       courier.group.rotation.y = Math.atan2(dx, dz);
+      poseVillager(courier, 'walk', now, dtSec);
     } else {
       courier.group.visible = false;
     }
