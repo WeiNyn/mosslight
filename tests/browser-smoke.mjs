@@ -66,7 +66,7 @@ try {
     canvas: Boolean(document.getElementById('world'))
   })`);
   assert.equal(start.canvas, true);
-  assert.equal(start.presets, 9);
+  assert.equal(start.presets, 10);
   assert.equal(start.blueprints, 6);
   assert.ok(start.scrollW <= start.w, 'mobile viewport has horizontal overflow');
   console.log('✓ startup + mobile HUD');
@@ -256,7 +256,7 @@ try {
     return { grid: d.state.gridSize, tiles: d.state.tiles.length };
   })()`);
   assert.equal(preset.grid, 12);
-  assert.equal(preset.tiles, 144);
+  assert.ok(preset.tiles >= 100 && preset.tiles <= 200);
   console.log('✓ preset build');
 
   const stacked = evalExpr(`(() => {
@@ -272,20 +272,16 @@ try {
   const autoBlock = evalExpr(`(() => {
     const d = window.mosslightDebug;
     const s = d.state;
-    const N = s.gridSize;
     let pair = null;
-    for (let y = 0; y < N && !pair; y++) {
-      for (let x = 0; x < N - 1; x++) {
-        const a = s.tiles[y * N + x];
-        const b = s.tiles[y * N + x + 1];
-        if (!a.building && !a.decor && !a.crop && !b.building && !b.decor && !b.crop && a.h === b.h) {
-          pair = { x, y };
-          break;
-        }
+    for (const a of s.tiles) {
+      const b = d.tileAt(s, a.x + 1, a.y);
+      if (b && !a.building && !a.decor && !a.crop && !b.building && !b.decor && !b.crop && a.h === b.h) {
+        pair = { x: a.x, y: a.y };
+        break;
       }
     }
-    s.tiles[pair.y * N + pair.x].building = { type: 'church', level: 1, floors: 1 };
-    s.tiles[pair.y * N + pair.x + 1].building = { type: 'church', level: 1, floors: 1 };
+    d.tileAt(s, pair.x, pair.y).building = { type: 'church', level: 1, floors: 1 };
+    d.tileAt(s, pair.x + 1, pair.y).building = { type: 'church', level: 1, floors: 1 };
     const cluster = d.landmarkClusters(s).find((c) => c.cells.some((cell) => cell.x === pair.x && cell.y === pair.y));
     return { cells: cluster ? cluster.cells.length : 0 };
   })()`);
@@ -304,6 +300,118 @@ try {
   assert.equal(scriptRun.done, true);
   assert.ok(scriptRun.total >= 40);
   console.log(`✓ full script run (${scriptRun.total} steps)`);
+
+  const flexIsland = evalExpr(`(() => {
+    const d = window.mosslightDebug;
+    const s = d.state;
+    s.sandbox = false;
+    s.coins = 5000;
+    const baseCount = d.landCellCount(s);
+    const c1 = d.nextExtendCost(s);
+    const front = d.frontierCells(s)[0];
+    const r1 = d.extendLandCell(s, front.x, front.y);
+    const c2 = d.nextExtendCost(s);
+    const front2 = d.frontierCells(s)[0];
+    const r2 = d.extendLandCell(s, front2.x, front2.y);
+    const countAfterExt = d.landCellCount(s);
+    const carved = d.carveSeaCell(s, front2.x, front2.y);
+    const countAfterCarve = d.landCellCount(s);
+    s.tool = 'build:barn';
+    const bRes = d.tapTile(s, front.x, front.y, 90);
+    s.tool = 'seed';
+    return {
+      r1: r1.kind,
+      r2: r2.kind,
+      carved: carved.kind,
+      c1,
+      c2,
+      baseCount,
+      countAfterExt,
+      countAfterCarve,
+      barnKind: bRes.kind,
+      barnType: d.tileAt(s, front.x, front.y)?.building?.type || null,
+    };
+  })()`);
+  assert.equal(flexIsland.r1, 'extend-cell');
+  assert.equal(flexIsland.r2, 'extend-cell');
+  assert.equal(flexIsland.carved, 'carve-cell');
+  assert.ok(flexIsland.c2 >= flexIsland.c1);
+  assert.equal(flexIsland.countAfterExt, flexIsland.baseCount + 2);
+  assert.equal(flexIsland.countAfterCarve, flexIsland.baseCount + 1);
+  assert.equal(flexIsland.barnKind, 'farm-build');
+  assert.equal(flexIsland.barnType, 'barn');
+  runAgent(['wait', '400']);
+  console.log('✓ flexible island extend, carve, and tile farm building');
+
+  runAgent(['click', '#interactbtn']);
+  runAgent(['wait', '200']);
+  const interactCheck = evalExpr(`(() => {
+    const d = window.mosslightDebug;
+    const s = d.state;
+    const btnOn = document.getElementById('interactbtn').classList.contains('on');
+    const empty = s.tiles.find((t) => !t.crop && !t.decor && !t.building);
+    const destTile = s.tiles.find((t) => t !== empty && !t.crop && !t.decor && !t.building);
+    const barnTile = s.tiles.find((t) => t.building?.type === 'barn');
+    const coinsBefore = s.coins;
+    const tapRes = d.tapTile(s, empty.x, empty.y);
+    const coinsUnchanged = s.coins === coinsBefore;
+
+    // Verify town building Move button is visible & works cleanly from Interact mode
+    s.tool = 'town:cottage';
+    const townSpot = s.tiles.find((t) => t !== empty && t !== destTile && !t.crop && !t.decor && !t.building);
+    d.tapTile(s, townSpot.x, townSpot.y, 0);
+    const coinsAfterBuild = s.coins;
+    s.tool = 'interact';
+    d.openTileInspector(townSpot.x, townSpot.y);
+    const townMoveVisible = !document.getElementById('inspmove').hidden;
+    document.getElementById('inspmove').click();
+    const moveTool = s.tool;
+    const movedTown = d.tapTile(s, destTile.x, destTile.y, 90);
+    const moveFree = s.coins === coinsAfterBuild;
+    s.tool = 'interact';
+
+    if (barnTile) d.openTileInspector(barnTile.x, barnTile.y);
+    const inspOpen = !document.getElementById('inspector').hidden;
+    const inspTitle = document.getElementById('insptitle').textContent;
+    if (inspOpen) document.getElementById('inspclose').click();
+    const actors = d.listVisibleActors();
+    const actor = actors.villagers.find((v) => v.draggable) || actors.animals.find((a) => a.draggable);
+    const kind = actors.villagers.some((v) => v.id === actor?.id) ? 'villager' : 'animal';
+    const dest = d.world.worldPosOfTile(empty.x, empty.y);
+    const began = actor ? d.beginDragActor(kind, actor.id) : null;
+    if (began) d.moveDragActor(kind, actor.id, dest, true);
+    const dropped = began ? d.endDragActor(kind, actor.id, dest, true) : null;
+    d.toggleInteractMode();
+    return {
+      toolOnEnter: btnOn,
+      tapKind: tapRes.kind,
+      townMoveVisible,
+      moveTool,
+      movedTownKind: movedTown.kind,
+      movedTownDest: d.tileAt(s, destTile.x, destTile.y)?.building?.type || null,
+      moveFree,
+      inspOpen,
+      inspTitle,
+      coinsUnchanged,
+      toolAfterToggleOff: s.tool,
+      droppedPlaced: Boolean(dropped?.placed),
+      movedClose: dropped ? Math.hypot(dropped.worldPos.x - dest.x, dropped.worldPos.z - dest.z) < 0.05 : false,
+    };
+  })()`);
+  assert.equal(interactCheck.toolOnEnter, true);
+  assert.equal(interactCheck.tapKind, 'inspect-tile');
+  assert.equal(interactCheck.townMoveVisible, true);
+  assert.match(interactCheck.moveTool, /^move-tile:/);
+  assert.equal(interactCheck.movedTownKind, 'move-tile');
+  assert.equal(interactCheck.movedTownDest, 'cottage');
+  assert.equal(interactCheck.moveFree, true);
+  assert.equal(interactCheck.inspOpen, true);
+  assert.match(interactCheck.inspTitle, /Barn/);
+  assert.equal(interactCheck.coinsUnchanged, true);
+  assert.notEqual(interactCheck.toolAfterToggleOff, 'interact');
+  assert.equal(interactCheck.droppedPlaced, true);
+  assert.equal(interactCheck.movedClose, true);
+  console.log('✓ interact mode edits buildings and drags animals/villagers');
 
   runAgent(['set', 'viewport', '320', '640']);
   runAgent(['wait', '500']);

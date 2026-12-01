@@ -34,6 +34,7 @@ html, body {
 }
 
 #world.dragging { cursor: grabbing; }
+#world.grabbable { cursor: grab; }
 #world.pointing { cursor: pointer; }
 
 .paper-grain {
@@ -532,6 +533,17 @@ button.danger.armed {
   opacity: 0.45;
   cursor: default;
 }
+.interactbtn {
+  border: 1px solid rgba(75, 68, 59, 0.16);
+  background: rgba(255, 250, 240, 0.72);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.interactbtn.on {
+  border-color: var(--accent);
+  background: rgba(111, 143, 88, 0.24);
+  color: var(--ink);
+}
 
 .seedbar {
   display: flex;
@@ -693,6 +705,18 @@ button.danger.armed {
 }
 .up-name { font-size: 13.5px; font-weight: 700; }
 .up-desc { font-size: 11.5px; color: var(--ink-soft); margin-top: 2px; max-width: 260px; }
+.preset-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(111, 143, 88, 0.35);
+  background: rgba(125, 156, 83, 0.14);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  vertical-align: middle;
+}
 #combolist li, #mergelist li { opacity: 0.5; }
 #combolist li.got, #mergelist li.got { opacity: 1; border-color: var(--accent); background: rgba(125, 156, 83, 0.09); }
 #buildlist .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; border: 1px solid rgba(87, 74, 60, 0.3); }
@@ -1118,6 +1142,7 @@ body.city-demo .eventtag { border-radius: 8px; }
   .camcontrols button { width: 29px; height: 31px; font-size: 14px; }
   .coincard { padding: 6px 7px; }
   .dock-tabs .tab { padding: 7px 4px; font-size: 10.5px; }
+  .brushbtn { padding: 6px 7px; font-size: 10.5px; }
   .seed { min-width: 54px; }
   .hint { bottom: 140px; }
   .modetag, .inspector { bottom: 144px; }

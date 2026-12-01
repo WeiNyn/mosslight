@@ -6,7 +6,24 @@
 <title>Mosslight — a cozy farm &amp; town diorama in your browser</title>
 <meta name="description" content="A tiny hand-drawn farm and hillside town diorama. Plant, water, build cottages and waterfalls, feed animals, watch the seasons turn." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236ea4ba'/%3E%3Cpath d='M8 38 32 26 56 38 32 52Z' fill='%239fb873'/%3E%3Cpath d='M20 34 32 28 44 34 32 40Z' fill='%23c4d79f'/%3E%3Cpath d='M25 29 32 24 39 29V37H25Z' fill='%23f6ecdc'/%3E%3Cpath d='M23 30 32 22 41 30Z' fill='%23c9795d'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="./style.css" />
+<link rel="stylesheet" href="./style.css?v=12" />
+<script type="importmap">
+{
+  "imports": {
+    "./src/animals.js": "./src/animals.js?v=12",
+    "./src/audio.js": "./src/audio.js?v=12",
+    "./src/coastline.js": "./src/coastline.js?v=12",
+    "./src/content.js": "./src/content.js?v=12",
+    "./src/details.js": "./src/details.js?v=12",
+    "./src/game.js": "./src/game.js?v=12",
+    "./src/meshes.js": "./src/meshes.js?v=12",
+    "./src/patterns.js": "./src/patterns.js?v=12",
+    "./src/render.js": "./src/render.js?v=12",
+    "./src/sketch.js": "./src/sketch.js?v=12",
+    "./src/town_meshes.js": "./src/town_meshes.js?v=12"
+  }
+}
+</script>
 </head>
 <body>
 <canvas id="world"></canvas>
@@ -18,7 +35,7 @@
   <div class="card titlecard">
     <div class="title-row">
       <h1>Mosslight</h1>
-      <span class="tier-badge" id="tierbadge">Homestead · 10×10</span>
+      <span class="tier-badge" id="tierbadge">Homestead · 100 cells</span>
       <span class="badge" id="statusbadge" hidden></span>
     </div>
     <p><span id="season">Spring</span><span class="dot">·</span>Day <span id="day">1</span><span class="dot">·</span><span id="clock">morning</span><span class="dot">·</span><span id="weather">Clear</span></p>
@@ -80,6 +97,7 @@
 <footer class="hud hud-bottom">
   <div class="dock">
     <div class="dock-top">
+      <button type="button" class="brushbtn interactbtn" id="interactbtn" title="Interact mode (I): edit buildings, talk to villagers, pet &amp; drag animals/people" aria-pressed="false">✋ Interact</button>
       <div class="dock-tabs" id="docktabs" role="tablist" aria-label="Tool categories">
         <button type="button" class="tab on" data-tab="farm" role="tab" aria-selected="true">Farm</button>
         <button type="button" class="tab" data-tab="roads" role="tab" aria-selected="false">Roads</button>
@@ -115,7 +133,7 @@
 <div class="sheet" id="sheet" hidden>
   <div class="card sheetcard" role="dialog" aria-modal="true" aria-labelledby="sheettitle">
     <h2 id="sheettitle">Farm shop</h2>
-    <p class="sheetnote">Ring buildings stack, level up to Lv 3, and merge when placed as twins.</p>
+    <p class="sheetnote">Place farm buildings on any land cell — level up to Lv 3, and place twins or combos side by side.</p>
     <h3>Buildings</h3>
     <ul id="buildlist"></ul>
     <h3>Upgrades</h3>
@@ -162,10 +180,10 @@
 
     <div class="studio-row studio-expand">
       <div>
-        <div class="up-name">Island land · <span id="landsize">10×10</span></div>
-        <div class="up-desc" id="landdesc">Expand perimeter +2 tiles on all sides.</div>
+        <div class="up-name">Island land · <span id="landsize">100 / 500 cells</span></div>
+        <div class="up-desc" id="landdesc">Extend or carve individual cells in the Terrain tab.</div>
       </div>
-      <button type="button" class="pillbtn" id="expandlandbtn">Expand</button>
+      <button type="button" class="pillbtn" id="expandlandbtn">Extend tool</button>
     </div>
 
     <div class="studio-row studio-expand">
@@ -265,6 +283,6 @@ window.addEventListener('error', (e) => {
   document.body.appendChild(box);
 });
 </script>
-<script type="module" src="./src/main.js"></script>
+<script type="module" src="./src/main.js?v=12"></script>
 </body>
 </html>

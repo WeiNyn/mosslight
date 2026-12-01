@@ -1,5 +1,6 @@
 import {
   CROPS, CROP_ORDER, GRID_DEFAULT, GRID_SIZES, GRID_MAX, LAND_EXPAND_COSTS, MAX_HEIGHT,
+  MAX_ISLAND_CELLS, SEA_MIN, SEA_MAX, CARVE_COST, landCellCost,
   MAX_FLOORS, FLOOR_STACK_COST, REPAIR_COST, SEED_PACK_QTY, FEED_PACK_QTY,
   STACKABLE_TOWN_TYPES, ROAD_TYPES,
   UPGRADES, SEASON_DAYS, DAY_MS, WATER_MS, RAIN_PER_DAY,
@@ -10,8 +11,12 @@ import {
   BLUEPRINTS, BLUEPRINT_STEP_MS, EVENTS,
 } from './content.js';
 
-const SAVE_KEY = 'chill-farm-save-v8';
-const OLD_SAVE_KEYS = ['chill-farm-save-v7', 'chill-farm-save-v6', 'chill-farm-save-v5', 'chill-farm-save-v4', 'chill-farm-save-v3'];
+const SAVE_KEY = 'chill-farm-save-v9';
+const OLD_SAVE_KEYS = ['chill-farm-save-v8', 'chill-farm-save-v7', 'chill-farm-save-v6', 'chill-farm-save-v5', 'chill-farm-save-v4', 'chill-farm-save-v3'];
+
+export function cellKey(x, y) {
+  return `${x},${y}`;
+}
 
 export function gridOf(state) {
   const n = state && Number(state.gridSize);
@@ -24,6 +29,8 @@ function townMaxFloors(type) {
 
 export function newTile(x = 0, y = 0, gridSize = GRID_DEFAULT, tilled = false) {
   return {
+    x,
+    y,
     crop: null,
     decor: null,
     building: null,
@@ -34,17 +41,85 @@ export function newTile(x = 0, y = 0, gridSize = GRID_DEFAULT, tilled = false) {
   };
 }
 
+function syncTilesArray(state) {
+  const N = gridOf(state);
+  const cells = state.cells || {};
+  const seen = new Set();
+  const ordered = [];
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const k = cellKey(x, y);
+      const t = cells[k];
+      if (t) {
+        t.x = x;
+        t.y = y;
+        ordered.push(t);
+        seen.add(k);
+      }
+    }
+  }
+  const extra = [];
+  for (const [k, t] of Object.entries(cells)) {
+    if (!t || seen.has(k)) continue;
+    extra.push(t);
+  }
+  extra.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  state.tiles = ordered.concat(extra);
+  return state.tiles;
+}
+
+function ensureCells(state) {
+  if (!state) return state;
+  const N = gridOf(state);
+  let dirty = false;
+  if (!state.cells || typeof state.cells !== 'object' || Object.keys(state.cells).length === 0) {
+    const cells = {};
+    const list = Array.isArray(state.tiles) ? state.tiles : [];
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      if (!t) continue;
+      const x = Number.isInteger(t.x) ? t.x : (i % N);
+      const y = Number.isInteger(t.y) ? t.y : Math.floor(i / N);
+      t.x = x;
+      t.y = y;
+      cells[cellKey(x, y)] = t;
+    }
+    state.cells = cells;
+    dirty = true;
+  } else {
+    let count = 0;
+    for (const [k, t] of Object.entries(state.cells)) {
+      if (!t) continue;
+      count += 1;
+      if (!Number.isInteger(t.x) || !Number.isInteger(t.y)) {
+        const [kx, ky] = k.split(',').map(Number);
+        t.x = kx;
+        t.y = ky;
+        dirty = true;
+      }
+    }
+    if (!Array.isArray(state.tiles) || state.tiles.length !== count) dirty = true;
+  }
+  if (dirty) syncTilesArray(state);
+  if (!Number.isInteger(state.islandRev)) state.islandRev = 1;
+  return state;
+}
+
 export function createState() {
   const N = GRID_DEFAULT;
-  const tiles = [];
-  for (let i = 0; i < N * N; i++) tiles.push(newTile(i % N, Math.floor(i / N), N, false));
+  const cells = {};
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      cells[cellKey(x, y)] = newTile(x, y, N, false);
+    }
+  }
   const starters = [
     [3, 3, 'carrot', 0.62], [4, 3, 'carrot', 0.34], [6, 4, 'wheat', 0.5],
     [5, 5, 'berry', 0.28], [2, 6, 'pumpkin', 0.16], [7, 6, 'sun', 0.06],
     [4, 7, 'wheat', 0.12],
   ];
   for (const [x, y, key, growth] of starters) {
-    const t = tiles[y * N + x];
+    const t = cells[cellKey(x, y)];
     t.crop = { key, growth, plantedAt: Date.now(), rnd: (x * 7919 + y * 104729) | 0 };
     t.water = 1;
     t.tilled = true;
@@ -58,20 +133,22 @@ export function createState() {
     [7, 0, 'lantern'], [8, 0, 'boulder'], [8, 7, 'path'], [9, 7, 'path'],
   ];
   for (const [x, y, key] of starterDecors) {
-    const t = tiles[y * N + x];
+    const t = cells[cellKey(x, y)];
     t.decor = key;
     t.tilled = false;
   }
-  return {
-    v: 8,
+  const st = {
+    v: 9,
     gridSize: N,
+    islandRev: 1,
     coins: START_COINS,
     clock: DAY_MS * 0.3,
     day: 1,
     seed: 'carrot',
     tool: 'seed',
     tab: 'farm',
-    tiles,
+    cells,
+    tiles: [],
     upgrades: {},
     buildings: {},
     harvested: 0,
@@ -106,6 +183,8 @@ export function createState() {
     buildScript: null,
     buildEventSeq: 0,
   };
+  syncTilesArray(st);
+  return st;
 }
 
 export function seasonOf(state) {
@@ -142,6 +221,8 @@ export function weatherOf(state) {
 }
 
 export function tileAt(state, x, y) {
+  if (!state || !Number.isInteger(x) || !Number.isInteger(y)) return null;
+  if (state.cells) return state.cells[cellKey(x, y)] || null;
   const N = gridOf(state);
   if (x < 0 || y < 0 || x >= N || y >= N) return null;
   return state.tiles[y * N + x] || null;
@@ -154,26 +235,116 @@ export function tileElev(state, x, y) {
   return tileHeight(x, y, N);
 }
 
+export function landCellCount(state) {
+  if (!state) return 0;
+  if (Array.isArray(state.tiles)) return state.tiles.length;
+  return state.cells ? Object.keys(state.cells).length : 0;
+}
+
+export function landBounds(state) {
+  const tiles = state?.tiles || [];
+  if (!tiles.length) {
+    const N = gridOf(state);
+    return { minX: 0, maxX: N - 1, minY: 0, maxY: N - 1, count: 0 };
+  }
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const t of tiles) {
+    if (!t) continue;
+    if (t.x < minX) minX = t.x;
+    if (t.x > maxX) maxX = t.x;
+    if (t.y < minY) minY = t.y;
+    if (t.y > maxY) maxY = t.y;
+  }
+  return { minX, maxX, minY, maxY, count: tiles.length };
+}
+
+export function isReservedLandmarkCell(state, x, y) {
+  if (x >= -2 && x <= -1 && y >= -2 && y <= -1) return true;
+  const N = gridOf(state);
+  return x >= N && x <= N + 1 && y >= -1 && y <= 0;
+}
+
+export function canExtendAt(state, x, y) {
+  if (!state || !Number.isInteger(x) || !Number.isInteger(y)) return false;
+  if (x < SEA_MIN || x > SEA_MAX || y < SEA_MIN || y > SEA_MAX) return false;
+  if (isReservedLandmarkCell(state, x, y)) return false;
+  if (landCellCount(state) >= MAX_ISLAND_CELLS) return false;
+  if (tileAt(state, x, y)) return false;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    if (tileAt(state, x + dx, y + dy)) return true;
+  }
+  return false;
+}
+
+export function frontierCells(state) {
+  if (!state || landCellCount(state) >= MAX_ISLAND_CELLS) return [];
+  ensureCells(state);
+  const seen = new Set();
+  const out = [];
+  for (const t of state.tiles) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = t.x + dx;
+      const ny = t.y + dy;
+      const k = cellKey(nx, ny);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (canExtendAt(state, nx, ny)) out.push({ x: nx, y: ny });
+    }
+  }
+  out.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  return out;
+}
+
+export function canCarveAt(state, x, y) {
+  const t = tileAt(state, x, y);
+  if (!t || landCellCount(state) <= 1) return false;
+  return !t.crop && !t.decor && !t.building;
+}
+
+export function nextExtendCost(state) {
+  const count = landCellCount(state);
+  if (count >= MAX_ISLAND_CELLS) return null;
+  return state?.sandbox ? 0 : landCellCost(count);
+}
+
 export function harvestYield(fert) {
   return 1 + Math.floor(fert * 2 + 1e-6);
 }
 
+function allFarmBuildings(state) {
+  const out = [];
+  for (const t of state?.tiles || []) {
+    if (t?.building && BUILDINGS[t.building.type]) {
+      out.push({ kind: 'tile', x: t.x, y: t.y, b: t.building });
+    }
+  }
+  for (const [slotStr, b] of Object.entries(state?.buildings || {})) {
+    if (b && BUILDINGS[b.type]) {
+      out.push({ kind: 'slot', slot: Number(slotStr), b });
+    }
+  }
+  return out;
+}
+
 export function hasBuilding(state, type) {
-  return Object.values(state.buildings || {}).some((b) => b && b.type === type);
+  return allFarmBuildings(state).some((e) => e.b.type === type);
 }
 
 export function countBuildings(state, type) {
-  return Object.values(state.buildings || {}).filter((b) => b && b.type === type).length;
+  return allFarmBuildings(state).filter((e) => e.b.type === type).length;
 }
 
 export function hasTownBuilding(state, type) {
-  return (state.tiles || []).some((t) => t && t.building && t.building.type === type);
+  return (state.tiles || []).some((t) => t && t.building && TOWN_BUILDINGS[t.building.type] && t.building.type === type);
 }
 
 export function maxTownBuildingLevel(state, type) {
   let max = 0;
   for (const t of state.tiles || []) {
-    if (t?.building?.type === type) {
+    if (t?.building && TOWN_BUILDINGS[t.building.type] && t.building.type === type) {
       max = Math.max(max, t.building.level || 1);
     }
   }
@@ -201,10 +372,16 @@ export function settlementTier(state) {
   return { name: cur.name, count, nextAt };
 }
 
-export function buildingAuraMult(state, slotId) {
+export function buildingAuraMult(state, target) {
+  if (target && typeof target === 'object') {
+    for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+      if (tileAt(state, target.x + dx, target.y + dy)?.building?.type === 'belltower') return 1.25;
+    }
+    return 1;
+  }
   const n = SLOTS.length;
-  const prev = state.buildings[(slotId - 1 + n) % n];
-  const next = state.buildings[(slotId + 1) % n];
+  const prev = state.buildings[(target - 1 + n) % n];
+  const next = state.buildings[(target + 1) % n];
   const hasBell = (prev && prev.type === 'belltower') || (next && next.type === 'belltower');
   return hasBell ? 1.25 : 1;
 }
@@ -214,10 +391,10 @@ function levelMult(lvl) {
   return l === 1 ? 1 : l === 2 ? 1.75 : 2.75;
 }
 
-export function buildingEffMult(state, slotId, b) {
+export function buildingEffMult(state, target, b) {
   if (!b) return 0;
   const dmg = b.damaged ? 0.5 : 1;
-  return levelMult(b.level) * buildingAuraMult(state, slotId) * dmg;
+  return levelMult(b.level) * buildingAuraMult(state, target) * dmg;
 }
 
 export function mergedPairs(state) {
@@ -243,14 +420,36 @@ export function mergedPairs(state) {
     if (isSame(i, j)) {
       used.add(i);
       used.add(j);
-      out.push({ type: state.buildings[i].type, a: i, b: j });
+      out.push({ kind: 'slot', type: state.buildings[i].type, a: i, b: j });
+    }
+  }
+  const usedTiles = new Set();
+  const farmTiles = (state.tiles || [])
+    .filter((t) => t?.building && BUILDINGS[t.building.type])
+    .sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  for (const t of farmTiles) {
+    const k = cellKey(t.x, t.y);
+    if (usedTiles.has(k)) continue;
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const nx = t.x + dx;
+      const ny = t.y + dy;
+      const nk = cellKey(nx, ny);
+      if (usedTiles.has(nk)) continue;
+      const nt = tileAt(state, nx, ny);
+      if (nt?.building && nt.building.type === t.building.type) {
+        usedTiles.add(k);
+        usedTiles.add(nk);
+        const key = k < nk ? `${k}|${nk}` : `${nk}|${k}`;
+        out.push({ kind: 'tile', type: t.building.type, a: { x: t.x, y: t.y }, b: { x: nx, y: ny }, key });
+        break;
+      }
     }
   }
   return out;
 }
 
 export function isSlotMerged(state, slotId) {
-  return mergedPairs(state).some((p) => p.a === slotId || p.b === slotId);
+  return mergedPairs(state).some((p) => p.kind !== 'tile' && (p.a === slotId || p.b === slotId));
 }
 
 export function previewMerges(state, slot, type, ignoreSlot = -1) {
@@ -260,7 +459,7 @@ export function previewMerges(state, slot, type, ignoreSlot = -1) {
   const existing = mergedPairs(state);
   const busy = new Set();
   for (const p of existing) {
-    if (p.a === ignoreSlot || p.b === ignoreSlot) continue;
+    if (p.kind === 'tile' || p.a === ignoreSlot || p.b === ignoreSlot) continue;
     busy.add(p.a);
     busy.add(p.b);
   }
@@ -270,6 +469,26 @@ export function previewMerges(state, slot, type, ignoreSlot = -1) {
     const b = state.buildings[neighbor];
     if (b && b.type === type && !busy.has(neighbor)) {
       out.push({ type, neighbor });
+    }
+  }
+  return out;
+}
+
+export function previewMergesAtTile(state, x, y, type) {
+  if (!BUILDINGS[type] || !tileAt(state, x, y)) return [];
+  const busy = new Set();
+  for (const p of mergedPairs(state)) {
+    if (p.kind !== 'tile') continue;
+    busy.add(cellKey(p.a.x, p.a.y));
+    busy.add(cellKey(p.b.x, p.b.y));
+  }
+  const out = [];
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nx = x + dx;
+    const ny = y + dy;
+    const nt = tileAt(state, nx, ny);
+    if (nt?.building?.type === type && !busy.has(cellKey(nx, ny))) {
+      out.push({ type, neighbor: { x: nx, y: ny } });
     }
   }
   return out;
@@ -287,7 +506,22 @@ export function comboPairs(state) {
     for (const id of Object.keys(COMBOS)) {
       const [p, q] = COMBOS[id].needs;
       if ((a.type === p && b.type === q) || (a.type === q && b.type === p)) {
-        out.push({ id, a: i, b: j });
+        out.push({ kind: 'slot', id, a: i, b: j });
+      }
+    }
+  }
+  for (const t of state.tiles || []) {
+    const a = t?.building;
+    if (!a || !BUILDINGS[a.type]) continue;
+    for (const [dx, dy] of [[1, 0], [0, 1]]) {
+      const nt = tileAt(state, t.x + dx, t.y + dy);
+      const b = nt?.building;
+      if (!b || !BUILDINGS[b.type]) continue;
+      for (const id of Object.keys(COMBOS)) {
+        const [p, q] = COMBOS[id].needs;
+        if ((a.type === p && b.type === q) || (a.type === q && b.type === p)) {
+          out.push({ kind: 'tile', id, a: { x: t.x, y: t.y }, b: { x: nt.x, y: nt.y } });
+        }
       }
     }
   }
@@ -313,6 +547,23 @@ export function previewCombos(state, slot, type, ignoreSlot = -1) {
       const [p, q] = COMBOS[id].needs;
       if ((type === p && b.type === q) || (type === q && b.type === p)) {
         out.push({ id, neighbor });
+      }
+    }
+  }
+  return out;
+}
+
+export function previewCombosAtTile(state, x, y, type) {
+  if (!BUILDINGS[type] || !tileAt(state, x, y)) return [];
+  const out = [];
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nt = tileAt(state, x + dx, y + dy);
+    const b = nt?.building;
+    if (!b || !BUILDINGS[b.type]) continue;
+    for (const id of Object.keys(COMBOS)) {
+      const [p, q] = COMBOS[id].needs;
+      if ((type === p && b.type === q) || (type === q && b.type === p)) {
+        out.push({ id, neighbor: { x: nt.x, y: nt.y } });
       }
     }
   }
@@ -348,20 +599,20 @@ export function homesteadClusters(state) {
 }
 
 export function cropPatches(state) {
-  const N = gridOf(state);
   const used = new Set();
   const out = [];
-  for (let y = 0; y < N - 1; y++) {
-    for (let x = 0; x < N - 1; x++) {
-      const coords = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
-      if (coords.some(([cx, cy]) => used.has(cy * N + cx))) continue;
-      const crops = coords.map(([cx, cy]) => tileAt(state, cx, cy)?.crop);
-      if (crops.some((c) => !c)) continue;
-      const k = crops[0].key;
-      if (crops.every((c) => c.key === k)) {
-        coords.forEach(([cx, cy]) => used.add(cy * N + cx));
-        out.push({ x, y, key: k });
-      }
+  for (const t of state.tiles || []) {
+    if (!t?.crop) continue;
+    const x = t.x;
+    const y = t.y;
+    const coords = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
+    if (coords.some(([cx, cy]) => used.has(cellKey(cx, cy)))) continue;
+    const crops = coords.map(([cx, cy]) => tileAt(state, cx, cy)?.crop);
+    if (crops.some((c) => !c)) continue;
+    const k = crops[0].key;
+    if (crops.every((c) => c.key === k)) {
+      coords.forEach(([cx, cy]) => used.add(cellKey(cx, cy)));
+      out.push({ x, y, key: k });
     }
   }
   return out;
@@ -372,28 +623,27 @@ export function isRoadDecor(dk) {
 }
 
 export function decorClusters(state) {
-  const N = gridOf(state);
   const out = [];
   for (const kind of ['brook', 'path', 'tree']) {
     const used = new Set();
-    for (let y = 0; y < N - 1; y++) {
-      for (let x = 0; x < N - 1; x++) {
-        const coords = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
-        if (coords.some(([cx, cy]) => used.has(cy * N + cx))) continue;
-        const match = coords.every(([cx, cy]) => {
-          const t = tileAt(state, cx, cy);
-          if (!t) return false;
-          if (kind === 'path') return (isRoadDecor(t.decor) && t.decor !== 'bridge') || t.building?.type === 'fountain';
-          return t.decor === kind;
+    for (const base of state.tiles || []) {
+      const x = base.x;
+      const y = base.y;
+      const coords = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
+      if (coords.some(([cx, cy]) => used.has(cellKey(cx, cy)))) continue;
+      const match = coords.every(([cx, cy]) => {
+        const t = tileAt(state, cx, cy);
+        if (!t) return false;
+        if (kind === 'path') return (isRoadDecor(t.decor) && t.decor !== 'bridge') || t.building?.type === 'fountain';
+        return t.decor === kind;
+      });
+      if (match) {
+        coords.forEach(([cx, cy]) => used.add(cellKey(cx, cy)));
+        out.push({
+          kind: kind === 'brook' ? 'pond' : kind === 'path' ? 'square' : 'grove',
+          x,
+          y,
         });
-        if (match) {
-          coords.forEach(([cx, cy]) => used.add(cy * N + cx));
-          out.push({
-            kind: kind === 'brook' ? 'pond' : kind === 'path' ? 'square' : 'grove',
-            x,
-            y,
-          });
-        }
       }
     }
   }
@@ -572,53 +822,49 @@ const MARKET_ROW_TYPES = ['stall', 'cafe', 'shop', 'inn'];
 const LANDMARK_TYPES = ['chapel', 'church', 'tower', 'townhall'];
 
 function joinedClusters(state, kinds, kind, sameType = false) {
-  const N = gridOf(state);
   const seen = new Set();
   const out = [];
   const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const i = y * N + x;
-      if (seen.has(i)) continue;
-      const t = tileAt(state, x, y);
-      if (!t?.building || !kinds.includes(t.building.type)) continue;
-      const h = tileElev(state, x, y);
-      const type = t.building.type;
-      const queue = [{ x, y }];
-      seen.add(i);
-      for (let q = 0; q < queue.length; q++) {
-        const c = queue[q];
-        for (const [dx, dy] of dirs) {
-          const nx = c.x + dx;
-          const ny = c.y + dy;
-          const ni = ny * N + nx;
-          if (nx < 0 || ny < 0 || nx >= N || ny >= N || seen.has(ni)) continue;
-          const nt = tileAt(state, nx, ny);
-          if (!nt?.building || !kinds.includes(nt.building.type)) continue;
-          if (sameType && nt.building.type !== type) continue;
-          if (tileElev(state, nx, ny) !== h) continue;
-          seen.add(ni);
-          queue.push({ x: nx, y: ny });
-        }
+  for (const t of state.tiles || []) {
+    if (!t?.building || !kinds.includes(t.building.type)) continue;
+    const k = cellKey(t.x, t.y);
+    if (seen.has(k)) continue;
+    const h = tileElev(state, t.x, t.y);
+    const type = t.building.type;
+    const queue = [{ x: t.x, y: t.y }];
+    seen.add(k);
+    for (let q = 0; q < queue.length; q++) {
+      const c = queue[q];
+      for (const [dx, dy] of dirs) {
+        const nx = c.x + dx;
+        const ny = c.y + dy;
+        const nk = cellKey(nx, ny);
+        if (seen.has(nk)) continue;
+        const nt = tileAt(state, nx, ny);
+        if (!nt?.building || !kinds.includes(nt.building.type)) continue;
+        if (sameType && nt.building.type !== type) continue;
+        if (tileElev(state, nx, ny) !== h) continue;
+        seen.add(nk);
+        queue.push({ x: nx, y: ny });
       }
-      if (queue.length < 2) continue;
-      const cells = queue.map((c) => {
-        const b = tileAt(state, c.x, c.y).building;
-        return {
-          x: c.x,
-          y: c.y,
-          type: b.type,
-          level: b.level || 1,
-          floors: Math.max(1, Math.min(townMaxFloors(b.type), b.floors || 1)),
-          palette: Number.isInteger(b.palette) ? b.palette : (c.x * 3 + c.y * 5) % 6,
-          rotation: normalizeRotation(b.rotation),
-          damaged: Boolean(b.damaged),
-        };
-      }).sort((a, b) => a.y - b.y || a.x - b.x);
-      const lead = cells[0];
-      const sig = cells.map((c) => `${c.x},${c.y}:${c.type}:${c.level}:${c.floors}:${c.palette}:${c.rotation}:${c.damaged ? 1 : 0}`).join('|');
-      out.push({ kind, id: `${kind}:${lead.y * N + lead.x}:${sig}`, lead, cells, h });
     }
+    if (queue.length < 2) continue;
+    const cells = queue.map((c) => {
+      const b = tileAt(state, c.x, c.y).building;
+      return {
+        x: c.x,
+        y: c.y,
+        type: b.type,
+        level: b.level || 1,
+        floors: Math.max(1, Math.min(townMaxFloors(b.type), b.floors || 1)),
+        palette: Number.isInteger(b.palette) ? b.palette : (((c.x * 3 + c.y * 5) % 6) + 6) % 6,
+        rotation: normalizeRotation(b.rotation),
+        damaged: Boolean(b.damaged),
+      };
+    }).sort((a, b) => a.y - b.y || a.x - b.x);
+    const lead = cells[0];
+    const sig = cells.map((c) => `${c.x},${c.y}:${c.type}:${c.level}:${c.floors}:${c.palette}:${c.rotation}:${c.damaged ? 1 : 0}`).join('|');
+    out.push({ kind, id: `${kind}:${lead.x},${lead.y}:${sig}`, lead, cells, h });
   }
   return out;
 }
@@ -718,11 +964,12 @@ export function recordEventHarvest(state, key) {
 function stackSum(state, type, baseVal) {
   let total = 0;
   let seen = 0;
-  for (const [slotKey, b] of Object.entries(state.buildings || {})) {
-    if (!b || b.type !== type) continue;
+  for (const e of allFarmBuildings(state)) {
+    if (e.b.type !== type) continue;
     const weight = seen === 0 ? 1 : 0.4;
     seen += 1;
-    total += baseVal * weight * buildingEffMult(state, Number(slotKey), b);
+    const target = e.kind === 'tile' ? { x: e.x, y: e.y } : e.slot;
+    total += baseVal * weight * buildingEffMult(state, target, e.b);
   }
   return total;
 }
@@ -748,10 +995,10 @@ function growthBonus(state) {
   total += townStackSum(state, 'tower', 0.10);
   if (combos.includes('grain')) total += 0.10;
   if (combos.includes('chime')) total += 0.12;
-  for (const [slotKey, b] of Object.entries(state.buildings || {})) {
-    if (b && b.type === 'mill' && slotHeight(Number(slotKey)) >= 2) {
-      total += 0.05;
-    }
+  for (const e of allFarmBuildings(state)) {
+    if (e.b.type !== 'mill') continue;
+    const h = e.kind === 'tile' ? tileElev(state, e.x, e.y) : slotHeight(e.slot);
+    if (h >= 2) total += 0.05;
   }
   const ghActive = seasonOf(state) === 3 || weatherOf(state) === 2;
   if (ghActive) {
@@ -805,9 +1052,10 @@ export function dailyIncome(state) {
     barn: 3, coop: 6, apiary: 4, dairy: 7, orchard: 5, boathouse: 4,
   };
   let coins = 0;
-  for (const [slotKey, b] of Object.entries(state.buildings || {})) {
-    if (!b || !rates[b.type]) continue;
-    coins += Math.round(rates[b.type] * buildingEffMult(state, Number(slotKey), b));
+  for (const e of allFarmBuildings(state)) {
+    if (!rates[e.b.type]) continue;
+    const target = e.kind === 'tile' ? { x: e.x, y: e.y } : e.slot;
+    coins += Math.round(rates[e.b.type] * buildingEffMult(state, target, e.b));
   }
   if (combos.includes('flock')) coins += 6 * countBuildings(state, 'coop');
   if (combos.includes('nectar')) coins += 4 * countBuildings(state, 'apiary');
@@ -824,17 +1072,15 @@ export function dailyIncome(state) {
     if (m.type === 'belltower') coins += 10;
   }
 
-  const N = gridOf(state);
   let townCoins = 0;
-  for (let i = 0; i < state.tiles.length; i++) {
-    const t = state.tiles[i];
+  for (const t of state.tiles || []) {
     if (!t?.building) continue;
     const def = TOWN_BUILDINGS[t.building.type];
     if (!def || !def.income) continue;
     const floors = Math.max(1, Math.min(townMaxFloors(t.building.type), t.building.floors || 1));
     const dmg = t.building.damaged ? 0.5 : 1;
     let amt = Math.round(def.income * floors * levelMult(t.building.level) * dmg);
-    const ctx = townContext(state, i % N, Math.floor(i / N));
+    const ctx = townContext(state, t.x, t.y);
     if (ctx.rowhouse) amt += 2;
     if ((t.building.type === 'cottage' || t.building.type === 'block') && ctx.nearChapel) amt += 2;
     if ((t.building.type === 'chapel' || t.building.type === 'tower') && ctx.h >= 6) amt += 3;
@@ -855,11 +1101,10 @@ export function dailyIncome(state) {
 }
 
 function findBuildingTargets(state) {
-  const N = gridOf(state);
   const targets = [];
-  for (let i = 0; i < state.tiles.length; i++) {
-    const b = state.tiles[i]?.building;
-    if (b && !b.damaged) targets.push({ kind: 'tile', x: i % N, y: Math.floor(i / N), b });
+  for (const t of state.tiles || []) {
+    const b = t?.building;
+    if (b && !b.damaged) targets.push({ kind: 'tile', x: t.x, y: t.y, b });
   }
   for (const [slotStr, b] of Object.entries(state.buildings || {})) {
     if (b && !b.damaged) targets.push({ kind: 'slot', slot: Number(slotStr), b });
@@ -1074,10 +1319,9 @@ export function advance(state, dtMs) {
   const growth = 1 + growthBonus(state);
   const brookSoak = (effDt / WATER_MS) * 1.35;
 
-  for (let i = 0; i < state.tiles.length; i++) {
-    const tile = state.tiles[i];
-    const x = i % N;
-    const y = Math.floor(i / N);
+  for (const tile of state.tiles || []) {
+    const x = tile.x;
+    const y = tile.y;
     const h = tileElev(state, x, y);
     let tileDrain = h === 0 ? drain * (hasBoat ? 0.6 : 0.75) : drain;
     const brooks = adjacentDecorCount(state, x, y, 'brook') + adjacentDecorCount(state, x, y, 'well_decor');
@@ -1135,13 +1379,20 @@ export function greetAnimal(state, species) {
 }
 
 function investedTileBuilding(b) {
-  const def = TOWN_BUILDINGS[b.type];
+  const townDef = TOWN_BUILDINGS[b.type];
+  const farmDef = BUILDINGS[b.type];
+  const def = townDef || farmDef;
   const lvl = b.level || 1;
-  const floors = Math.max(1, Math.min(townMaxFloors(b.type), b.floors || 1));
   let invested = def ? def.cost : 0;
-  if (lvl >= 2) invested += townUpgradeCost(b.type, 1);
-  if (lvl >= 3) invested += townUpgradeCost(b.type, 2);
-  if (floors > 1) invested += FLOOR_STACK_COST * (floors - 1);
+  if (townDef) {
+    const floors = Math.max(1, Math.min(townMaxFloors(b.type), b.floors || 1));
+    if (lvl >= 2) invested += townUpgradeCost(b.type, 1);
+    if (lvl >= 3) invested += townUpgradeCost(b.type, 2);
+    if (floors > 1) invested += FLOOR_STACK_COST * (floors - 1);
+  } else if (farmDef) {
+    if (lvl >= 2) invested += upgradeCost(b.type, 1);
+    if (lvl >= 3) invested += upgradeCost(b.type, 2);
+  }
   return invested;
 }
 
@@ -1243,7 +1494,7 @@ export function upgradeTileBuilding(state, x, y) {
   if (!b) return { kind: 'none' };
   const level = b.level || 1;
   if (level >= BUILDING_MAX_LEVEL) return { kind: 'max-level', key: b.type, level };
-  const baseCost = townUpgradeCost(b.type, level);
+  const baseCost = BUILDINGS[b.type] ? upgradeCost(b.type, level) : townUpgradeCost(b.type, level);
   const cost = state.sandbox ? 0 : baseCost;
   if (state.coins < cost) return { kind: 'poor-upgrade', key: b.type, cost: baseCost };
   state.coins -= cost;
@@ -1261,41 +1512,155 @@ export function demolishTileBuilding(state, x, y) {
   return { kind: 'demolish', key: b.type, refund };
 }
 
-export function expandLand(state) {
-  const N = gridOf(state);
-  if (N >= GRID_MAX) return { kind: 'max-land', gridSize: N };
-  const baseCost = LAND_EXPAND_COSTS[N];
-  if (!baseCost) return { kind: 'max-land', gridSize: N };
-  const cost = state.sandbox ? 0 : baseCost;
-  if (state.coins < cost) return { kind: 'poor-land', cost: baseCost, gridSize: N };
+export function extendLandCell(state, x, y) {
+  ensureCells(state);
+  const count = landCellCount(state);
+  if (count >= MAX_ISLAND_CELLS) return { kind: 'max-land', count };
+  if (!canExtendAt(state, x, y)) return { kind: 'none' };
+  const cost = state.sandbox ? 0 : landCellCost(count);
+  if (state.coins < cost) return { kind: 'poor-land', cost, count };
 
+  let hSum = 0;
+  let hN = 0;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nt = tileAt(state, x + dx, y + dy);
+    if (nt) {
+      hSum += tileElev(state, x + dx, y + dy);
+      hN += 1;
+    }
+  }
+  const h = hN ? Math.max(1, Math.min(MAX_HEIGHT, Math.round(hSum / hN))) : 1;
   state.coins -= cost;
-  const newN = N + 2;
-  const newTiles = [];
-  for (let y = 0; y < newN; y++) {
-    for (let x = 0; x < newN; x++) {
-      newTiles.push(newTile(x, y, newN, false));
+  const tile = newTile(x, y, gridOf(state), false);
+  tile.h = h;
+  state.cells[cellKey(x, y)] = tile;
+  syncTilesArray(state);
+  state.islandRev = (state.islandRev || 1) + 1;
+  return { kind: 'extend-cell', x, y, cost, count: state.tiles.length, nextCost: nextExtendCost(state) };
+}
+
+export function carveSeaCell(state, x, y) {
+  ensureCells(state);
+  const tile = tileAt(state, x, y);
+  if (!tile) return { kind: 'none' };
+  if (landCellCount(state) <= 1) return { kind: 'last-land' };
+  if (!canCarveAt(state, x, y)) return { kind: 'occupied' };
+  const cost = state.sandbox ? 0 : CARVE_COST;
+  if (state.coins < cost) return { kind: 'poor', cost };
+  state.coins -= cost;
+  delete state.cells[cellKey(x, y)];
+  syncTilesArray(state);
+  state.islandRev = (state.islandRev || 1) + 1;
+  return { kind: 'carve-cell', x, y, cost, count: state.tiles.length };
+}
+
+export function moveTileBuilding(state, fromX, fromY, toX, toY, rotation) {
+  const from = tileAt(state, fromX, fromY);
+  const to = tileAt(state, toX, toY);
+  if (!from?.building || !to) return { kind: 'none' };
+  if (fromX === toX && fromY === toY) return { kind: 'same-tile' };
+  if (to.crop || to.decor || to.building) return { kind: 'built' };
+  const b = from.building;
+  if (rotation !== undefined && rotation !== null) b.rotation = normalizeRotation(rotation);
+  const isFarm = Boolean(BUILDINGS[b.type]);
+  const beforeCombos = isFarm ? builtCombos(state) : [];
+  const beforeMerges = isFarm ? mergedPairs(state).filter((m) => m.kind === 'tile').map((m) => `${m.type}:${m.key}`) : [];
+  from.building = null;
+  to.building = b;
+  to.tilled = false;
+  const combo = isFarm ? (builtCombos(state).find((id) => !beforeCombos.includes(id)) || null) : null;
+  const mergePair = isFarm ? mergedPairs(state).find((m) => m.kind === 'tile' && !beforeMerges.includes(`${m.type}:${m.key}`)) : null;
+  return { kind: 'move-tile', fromX, fromY, toX, toY, key: b.type, combo, merge: mergePair ? mergePair.type : null };
+}
+
+export function moveSlotBuildingToTile(state, slot, toX, toY, rotation) {
+  const b = state.buildings?.[slot];
+  const to = tileAt(state, toX, toY);
+  if (!b || !to) return { kind: 'none' };
+  if (to.crop || to.decor || to.building) return { kind: 'built' };
+  if (rotation !== undefined && rotation !== null) b.rotation = normalizeRotation(rotation);
+  const isFarm = Boolean(BUILDINGS[b.type]);
+  const beforeCombos = isFarm ? builtCombos(state) : [];
+  const beforeMerges = isFarm ? mergedPairs(state).filter((m) => m.kind === 'tile').map((m) => `${m.type}:${m.key}`) : [];
+  delete state.buildings[slot];
+  to.building = b;
+  to.tilled = false;
+  state.islandRev = (state.islandRev || 1) + 1;
+  const combo = isFarm ? (builtCombos(state).find((id) => !beforeCombos.includes(id)) || null) : null;
+  const mergePair = isFarm ? mergedPairs(state).find((m) => m.kind === 'tile' && !beforeMerges.includes(`${m.type}:${m.key}`)) : null;
+  return { kind: 'move-tile', fromSlot: slot, toX, toY, key: b.type, combo, merge: mergePair ? mergePair.type : null };
+}
+
+export function expandLand(state) {
+  ensureCells(state);
+  const count = landCellCount(state);
+  if (count >= MAX_ISLAND_CELLS) return { kind: 'max-land', count, gridSize: gridOf(state) };
+  const ring = frontierCells(state);
+  if (!ring.length) return { kind: 'max-land', count, gridSize: gridOf(state) };
+  let added = 0;
+  let totalCost = 0;
+  for (const pos of ring) {
+    if (landCellCount(state) >= MAX_ISLAND_CELLS) break;
+    const c = state.sandbox ? 0 : landCellCost(landCellCount(state));
+    if (state.coins < c) {
+      if (added === 0) return { kind: 'poor-land', cost: c, count, gridSize: gridOf(state) };
+      break;
+    }
+    const res = extendLandCell(state, pos.x, pos.y);
+    if (res.kind === 'extend-cell') {
+      added += 1;
+      totalCost += res.cost;
     }
   }
-  for (let oy = 0; oy < N; oy++) {
-    for (let ox = 0; ox < N; ox++) {
-      const oldT = state.tiles[oy * N + ox];
-      if (oldT) {
-        newTiles[(oy + 1) * newN + (ox + 1)] = { ...oldT };
-      }
-    }
-  }
-  state.gridSize = newN;
-  state.tiles = newTiles;
-  return { kind: 'expand', gridSize: newN, cost };
+  return { kind: 'expand', added, cost: totalCost, count: landCellCount(state), gridSize: gridOf(state) };
 }
 
 export function tapTile(state, x, y, rotation = 0) {
+  if (state.tool === 'extend') {
+    return extendLandCell(state, x, y);
+  }
+  if (state.tool === 'carve') {
+    return carveSeaCell(state, x, y);
+  }
+
   const tile = tileAt(state, x, y);
   if (!tile) return { kind: 'none' };
 
+  if (String(state.tool).startsWith('move-tile:')) {
+    const [fx, fy] = String(state.tool).slice(10).split(',').map(Number);
+    return moveTileBuilding(state, fx, fy, x, y, rotation);
+  }
+  if (String(state.tool).startsWith('move-slot:')) {
+    const sid = Number(String(state.tool).slice(10));
+    return moveSlotBuildingToTile(state, sid, x, y, rotation);
+  }
+
   if (state.tool === 'feed') {
     return feedAnimals(state, null);
+  }
+
+  if (String(state.tool).startsWith('build:')) {
+    const key = state.tool.slice(6);
+    const def = BUILDINGS[key];
+    if (!def) return { kind: 'none' };
+    if (tile.crop) return { kind: 'occupied-crop' };
+    if (tile.decor) return { kind: 'occupied-decor' };
+    if (tile.building) return { kind: 'occupied-building', key: tile.building.type };
+    const cost = state.sandbox ? 0 : def.cost;
+    if (state.coins < cost) return { kind: 'poor-build', key, cost: def.cost };
+    state.coins -= cost;
+    const beforeCombos = builtCombos(state);
+    const beforeMerges = mergedPairs(state).filter((m) => m.kind === 'tile').map((m) => `${m.type}:${m.key}`);
+    tile.building = {
+      type: key,
+      level: 1,
+      rotation: normalizeRotation(rotation),
+      builtAt: Date.now(),
+    };
+    tile.tilled = false;
+    const combo = builtCombos(state).find((id) => !beforeCombos.includes(id)) || null;
+    const mergePair = mergedPairs(state).find((m) => m.kind === 'tile' && !beforeMerges.includes(`${m.type}:${m.key}`));
+    return { kind: 'farm-build', key, x, y, cost, combo, merge: mergePair ? mergePair.type : null };
   }
 
   if (state.tool === 'clear') {
@@ -1429,6 +1794,14 @@ export function tapTile(state, x, y, rotation = 0) {
     return { kind: 'decor-info', key: tile.decor };
   }
 
+  if (state.tool === 'interact') {
+    if (tile.crop) {
+      // Fall through so ripe/dry crops can still be watered/harvested in interact mode.
+    } else {
+      return { kind: 'inspect-tile', x, y };
+    }
+  }
+
   if (tile.crop) {
     const crop = tile.crop;
     const def = CROPS[crop.key];
@@ -1550,7 +1923,6 @@ export function buyUpgrade(state, id) {
 
 export function evaluateDiscoveries(state) {
   if (!state.discoveries) state.discoveries = {};
-  const N = gridOf(state);
   const clusters = decorClusters(state);
   const si = seasonOf(state);
   const t = timeOfDay(state);
@@ -1567,23 +1939,29 @@ export function evaluateDiscoveries(state) {
   let hasSkyline = false;
   let hasCathedral = false;
 
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const tile = state.tiles[y * N + x];
-      const h = tileElev(state, x, y);
-      if (h >= 9) hasSummit = true;
-      if (tile.decor === 'bridge') hasBridge = true;
-      if (!hasWaterfall && brookDrops(state, x, y).any) hasWaterfall = true;
-      if ((x === 0 || y === 0 || x === N - 1 || y === N - 1) && isPathLike(tile)) hasGate = true;
-      if (tile.building) {
-        const ctx = townContext(state, x, y);
-        if (ctx.rowhouse) hasRowhouse = true;
-        if ((tile.building.floors || 1) >= 4) hasSkyline = true;
-        if (tile.building.type === 'stall' && (ctx.adjacentSame > 0 || ctx.nearSquare)) hasBazaar = true;
-        if (tile.building.type === 'chapel' && h >= 6) hasSanctuary = true;
-        if (tile.building.type === 'tower' && h >= 6) hasLighthouse = true;
-        if ((tile.building.type === 'church' || tile.building.type === 'chapel') && (tile.building.level || 1) >= 3) hasCathedral = true;
+  for (const tile of state.tiles || []) {
+    const x = tile.x;
+    const y = tile.y;
+    const h = tileElev(state, x, y);
+    if (h >= 9) hasSummit = true;
+    if (tile.decor === 'bridge') hasBridge = true;
+    if (!hasWaterfall && brookDrops(state, x, y).any) hasWaterfall = true;
+    if (!hasGate && isPathLike(tile)) {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (!tileAt(state, x + dx, y + dy)) {
+          hasGate = true;
+          break;
+        }
       }
+    }
+    if (tile.building) {
+      const ctx = townContext(state, x, y);
+      if (ctx.rowhouse) hasRowhouse = true;
+      if ((tile.building.floors || 1) >= 4) hasSkyline = true;
+      if (tile.building.type === 'stall' && (ctx.adjacentSame > 0 || ctx.nearSquare)) hasBazaar = true;
+      if (tile.building.type === 'chapel' && h >= 6) hasSanctuary = true;
+      if (tile.building.type === 'tower' && h >= 6) hasLighthouse = true;
+      if ((tile.building.type === 'church' || tile.building.type === 'chapel') && (tile.building.level || 1) >= 3) hasCathedral = true;
     }
   }
 
@@ -1621,9 +1999,8 @@ export function evaluateLetters(state) {
   const N = gridOf(state);
   let hasHighOverlook = false;
   let hasTallStack = false;
-  for (let i = 0; i < state.tiles.length; i++) {
-    const t = state.tiles[i];
-    const h = tileElev(state, i % N, Math.floor(i / N));
+  for (const t of state.tiles || []) {
+    const h = tileElev(state, t.x, t.y);
     if (h >= 6 && (t.building || isPathLike(t))) {
       hasHighOverlook = true;
     }
@@ -1641,7 +2018,7 @@ export function evaluateLetters(state) {
     first_waterfall: Boolean(state.discoveries?.waterfall),
     build_village: totalBuildingCount(state) >= 7,
     high_overlook: hasHighOverlook,
-    expand_island: N >= 12,
+    expand_island: landCellCount(state) >= 120 || N >= 12,
     combo_craft: builtCombos(state).length > 0 || mergedPairs(state).length > 0,
     critter_friend: speciesSet.size >= 4,
     sunset_card: (state.postcardsTaken || 0) >= 1,
@@ -1667,10 +2044,28 @@ export function applyPreset(state, presetId) {
   if (!p) return false;
   const N = GRID_SIZES.includes(p.gridSize) ? p.gridSize : GRID_DEFAULT;
   state.gridSize = N;
-  state.tiles = [];
-  for (let i = 0; i < N * N; i++) {
-    state.tiles.push(newTile(i % N, Math.floor(i / N), N, false));
+  state.cells = {};
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      state.cells[cellKey(x, y)] = newTile(x, y, N, false);
+    }
   }
+  for (const [x, y] of p.extend || []) {
+    if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
+    if (x < SEA_MIN || x > SEA_MAX || y < SEA_MIN || y > SEA_MAX) continue;
+    if (isReservedLandmarkCell(state, x, y)) continue;
+    const k = cellKey(x, y);
+    if (!state.cells[k] && Object.keys(state.cells).length < MAX_ISLAND_CELLS) {
+      const t = newTile(x, y, N, false);
+      t.h = 1;
+      state.cells[k] = t;
+    }
+  }
+  for (const [x, y] of p.carve || []) {
+    if (Object.keys(state.cells).length <= 1) break;
+    delete state.cells[cellKey(x, y)];
+  }
+  syncTilesArray(state);
   if (p.flat) {
     for (const tile of state.tiles) tile.h = 1;
   }
@@ -1686,16 +2081,29 @@ export function applyPreset(state, presetId) {
       if (dk === 'brook' || dk === 'bridge') t.water = 1;
     }
   }
-  for (const [x, y, tk, lvl, floors] of p.townBuildings || []) {
+  for (const [x, y, fk, lvl, rot] of p.farmBuildings || []) {
+    const t = tileAt(state, x, y);
+    if (t && BUILDINGS[fk] && !t.decor && !t.building) {
+      t.building = {
+        type: fk,
+        level: Math.max(1, Math.min(BUILDING_MAX_LEVEL, lvl || 1)),
+        rotation: normalizeRotation(rot || 0),
+        builtAt: Date.now(),
+      };
+      t.tilled = false;
+    }
+  }
+  for (const [x, y, tk, lvl, floors, rot] of p.townBuildings || []) {
     const t = tileAt(state, x, y);
     const def = TOWN_BUILDINGS[tk];
-    if (t && def && !t.decor) {
+    if (t && def && !t.decor && !t.building) {
       const maxF = def.maxFloors || MAX_FLOORS;
       t.building = {
         type: tk,
         level: Math.max(1, Math.min(BUILDING_MAX_LEVEL, lvl || 1)),
         floors: def.stackable ? Math.max(1, Math.min(maxF, floors || 1)) : 1,
-        palette: (x * 3 + y * 5) % 6,
+        palette: (((x * 3 + y * 5) % 6) + 6) % 6,
+        rotation: normalizeRotation(rot || 0),
         builtAt: Date.now(),
       };
       t.tilled = false;
@@ -1713,7 +2121,7 @@ export function applyPreset(state, presetId) {
   for (const [slotStr, b] of Object.entries(p.buildings || {})) {
     const slot = Number(slotStr);
     if (slot >= 0 && slot < SLOTS.length && BUILDINGS[b.type]) {
-      state.buildings[slot] = { type: b.type, level: b.level || 1, builtAt: Date.now() };
+      state.buildings[slot] = { type: b.type, level: b.level || 1, rotation: normalizeRotation(b.rotation || 0), builtAt: Date.now() };
     }
   }
   state.upgrades = { ...(p.upgrades || {}) };
@@ -1725,16 +2133,19 @@ export function applyPreset(state, presetId) {
   state.tool = 'seed';
   state.dynamicEvent = null;
   state.buildScript = null;
-  if (presetId === 'island') {
+  if (hasTownBuilding(state, 'seedstore')) {
     state.seedStorage = {
       seeds: { carrot: 6, wheat: 6, berry: 4, pumpkin: 3, sun: 3 },
       preferred: 'carrot',
       autoPlant: true,
       autoHarvest: true,
     };
+  }
+  if (hasTownBuilding(state, 'feeder')) {
     state.feedStorage = { stock: 6, autoRefill: false };
   }
   evaluateDiscoveries(state);
+  state.islandRev = (state.islandRev || 1) + 1;
   return true;
 }
 
@@ -2042,8 +2453,10 @@ export function resetFarm(state) {
 }
 
 export function snapshotState(state) {
+  ensureCells(state);
   return JSON.stringify({
     gridSize: gridOf(state),
+    islandRev: state.islandRev || 1,
     coins: state.coins,
     day: state.day,
     clock: state.clock,
@@ -2070,7 +2483,10 @@ export function restoreSnapshot(state, snapJson) {
   state.coins = s.coins;
   state.day = s.day;
   state.clock = s.clock;
+  state.cells = null;
   state.tiles = s.tiles;
+  ensureCells(state);
+  state.islandRev = (state.islandRev || 1) + 1;
   state.buildings = s.buildings;
   state.upgrades = s.upgrades;
   state.discoveries = s.discoveries || {};
@@ -2086,10 +2502,63 @@ export function restoreSnapshot(state, snapJson) {
   if (typeof s.hazardsEnabled === 'boolean') state.hazardsEnabled = s.hazardsEnabled;
 }
 
+function encodeTileTuple(t) {
+  return [
+    t.h,
+    t.decor || '',
+    t.crop ? t.crop.key : '',
+    t.crop ? Math.round(t.crop.growth * 100) : 0,
+    t.tilled ? 1 : 0,
+    t.building ? t.building.type : '',
+    t.building ? (t.building.level || 1) : 0,
+    t.building ? (t.building.floors || 1) : 1,
+    t.building ? (t.building.palette || 0) : 0,
+    t.building ? (t.building.rotation || 0) : 0,
+  ];
+}
+
+function decodeTileTuple(x, y, N, entry) {
+  const t = newTile(x, y, N, false);
+  if (!Array.isArray(entry)) return t;
+  if (Number.isInteger(entry[0])) t.h = Math.max(0, Math.min(MAX_HEIGHT, entry[0]));
+  if (entry[1] && DECORS[entry[1]]) {
+    t.decor = entry[1];
+    if (t.decor === 'brook' || t.decor === 'bridge') t.water = 1;
+  }
+  const bType = entry[5];
+  const townDef = bType && TOWN_BUILDINGS[bType];
+  const farmDef = bType && BUILDINGS[bType];
+  if (!t.decor && (townDef || farmDef)) {
+    const maxF = townDef ? (townDef.maxFloors || MAX_FLOORS) : 1;
+    t.building = {
+      type: bType,
+      level: Math.max(1, Math.min(BUILDING_MAX_LEVEL, Number(entry[6]) || 1)),
+      floors: townDef?.stackable ? Math.max(1, Math.min(maxF, Number(entry[7]) || 1)) : 1,
+      palette: Number.isInteger(entry[8]) ? (((entry[8] % 6) + 6) % 6) : ((((x * 3 + y * 5) % 6) + 6) % 6),
+      rotation: normalizeRotation(entry[9]),
+      builtAt: Date.now(),
+    };
+  }
+  if (!t.decor && !t.building && entry[2] && CROPS[entry[2]]) {
+    t.crop = {
+      key: entry[2],
+      growth: clamp01((Number(entry[3]) || 0) / 100),
+      plantedAt: Date.now(),
+      rnd: (x * 7919 + y * 104729) | 0,
+    };
+    t.water = 1;
+    t.tilled = true;
+  } else if (entry[4]) {
+    t.tilled = Boolean(entry[4]);
+  }
+  return t;
+}
+
 export function encodeShareState(state) {
+  ensureCells(state);
   const N = gridOf(state);
   const payload = {
-    v: 3,
+    v: 4,
     g: N,
     d: state.day,
     c: state.coins,
@@ -2098,18 +2567,7 @@ export function encodeShareState(state) {
     sb: state.sandbox ? 1 : 0,
     u: Object.keys(state.upgrades).filter((k) => state.upgrades[k]),
     b: Object.entries(state.buildings).map(([s, b]) => [Number(s), b.type, b.level || 1, b.rotation || 0]),
-    t: state.tiles.map((t) => [
-      t.h,
-      t.decor || '',
-      t.crop ? t.crop.key : '',
-      t.crop ? Math.round(t.crop.growth * 100) : 0,
-      t.tilled ? 1 : 0,
-      t.building ? t.building.type : '',
-      t.building ? (t.building.level || 1) : 0,
-      t.building ? (t.building.floors || 1) : 1,
-      t.building ? (t.building.palette || 0) : 0,
-      t.building ? (t.building.rotation || 0) : 0,
-    ]),
+    cells: state.tiles.map((t) => [t.x, t.y, ...encodeTileTuple(t)]),
   };
   const json = JSON.stringify(payload);
   const bytes = new TextEncoder().encode(json);
@@ -2130,48 +2588,32 @@ export function decodeShareState(state, code) {
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const data = JSON.parse(new TextDecoder().decode(bytes));
-  if (!data || (data.v !== 1 && data.v !== 2 && data.v !== 3) || !Array.isArray(data.t)) return false;
+  if (!data) return false;
 
-  const N = data.v >= 2 && GRID_SIZES.includes(data.g) ? data.g : GRID_DEFAULT;
-  if (data.t.length !== N * N) return false;
+  let N = GRID_DEFAULT;
+  const cells = {};
 
-  const tiles = data.t.map((entry, i) => {
-    const x = i % N;
-    const y = Math.floor(i / N);
-    const t = newTile(x, y, N, false);
-    if (Array.isArray(entry)) {
-      if (Number.isInteger(entry[0])) t.h = Math.max(0, Math.min(MAX_HEIGHT, entry[0]));
-      if (entry[1] && DECORS[entry[1]]) {
-        t.decor = entry[1];
-        if (t.decor === 'brook' || t.decor === 'bridge') t.water = 1;
+  if (data.v === 4) {
+    if (!Array.isArray(data.cells) || data.cells.length < 1 || data.cells.length > MAX_ISLAND_CELLS) return false;
+    N = GRID_SIZES.includes(data.g) ? data.g : GRID_DEFAULT;
+    for (const row of data.cells) {
+      if (!Array.isArray(row) || row.length < 2) return false;
+      const [x, y, ...rest] = row;
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < SEA_MIN || x > SEA_MAX || y < SEA_MIN || y > SEA_MAX) {
+        return false;
       }
-      if (!t.decor && entry[5] && TOWN_BUILDINGS[entry[5]]) {
-        const def = TOWN_BUILDINGS[entry[5]];
-        const maxF = def.maxFloors || MAX_FLOORS;
-        t.building = {
-          type: entry[5],
-          level: Math.max(1, Math.min(BUILDING_MAX_LEVEL, Number(entry[6]) || 1)),
-          floors: def.stackable ? Math.max(1, Math.min(maxF, Number(entry[7]) || 1)) : 1,
-          palette: Number.isInteger(entry[8]) ? entry[8] % 6 : (x * 3 + y * 5) % 6,
-          rotation: normalizeRotation(entry[9]),
-          builtAt: Date.now(),
-        };
-      }
-      if (!t.decor && !t.building && entry[2] && CROPS[entry[2]]) {
-        t.crop = {
-          key: entry[2],
-          growth: clamp01((Number(entry[3]) || 0) / 100),
-          plantedAt: Date.now(),
-          rnd: (x * 7919 + y * 104729) | 0,
-        };
-        t.water = 1;
-        t.tilled = true;
-      } else if (entry[4]) {
-        t.tilled = Boolean(entry[4]);
-      }
+      cells[cellKey(x, y)] = decodeTileTuple(x, y, N, rest);
     }
-    return t;
-  });
+  } else {
+    if ((data.v !== 1 && data.v !== 2 && data.v !== 3) || !Array.isArray(data.t)) return false;
+    N = data.v >= 2 && GRID_SIZES.includes(data.g) ? data.g : GRID_DEFAULT;
+    if (data.t.length !== N * N) return false;
+    for (let i = 0; i < data.t.length; i++) {
+      const x = i % N;
+      const y = Math.floor(i / N);
+      cells[cellKey(x, y)] = decodeTileTuple(x, y, N, data.t[i]);
+    }
+  }
 
   const buildings = {};
   for (const item of data.b || []) {
@@ -2188,7 +2630,9 @@ export function decodeShareState(state, code) {
   }
 
   state.gridSize = N;
-  state.tiles = tiles;
+  state.cells = cells;
+  syncTilesArray(state);
+  state.islandRev = (state.islandRev || 1) + 1;
   state.buildings = buildings;
   state.upgrades = upgrades;
   state.day = Math.max(1, Number(data.d) || 1);
@@ -2213,51 +2657,85 @@ function normalizeRotation(value) {
   return ((quarterTurns * 90) % 360 + 360) % 360;
 }
 
-function loadTiles(data, N) {
-  if (!Array.isArray(data.tiles) || data.tiles.length !== N * N) return null;
-  return data.tiles.map((t, i) => {
+function normalizeTileObject(t, x, y, N, dataV) {
+  if (!t || typeof t !== 'object') return newTile(x, y, N, false);
+  const decor = t.decor && DECORS[t.decor] ? t.decor : null;
+  const bType = t.building?.type;
+  const townDef = bType && TOWN_BUILDINGS[bType];
+  const farmDef = bType && BUILDINGS[bType];
+  const def = townDef || farmDef;
+  const building = !decor && def
+    ? {
+        type: bType,
+        level: Math.max(1, Math.min(BUILDING_MAX_LEVEL, Number(t.building.level) || 1)),
+        floors: townDef?.stackable ? Math.max(1, Math.min(townDef.maxFloors || MAX_FLOORS, Number(t.building.floors) || 1)) : 1,
+        palette: Number.isInteger(t.building.palette) ? (((t.building.palette % 6) + 6) % 6) : ((((x * 3 + y * 5) % 6) + 6) % 6),
+        rotation: normalizeRotation(t.building.rotation),
+        damaged: Boolean(t.building.damaged),
+        builtAt: Number(t.building.builtAt) || Date.now(),
+      }
+    : null;
+  let crop = null;
+  if (!decor && !building && t.crop && CROPS[t.crop.key] && typeof t.crop.growth === 'number') {
+    crop = {
+      key: t.crop.key,
+      growth: clamp01(t.crop.growth),
+      plantedAt: typeof t.crop.plantedAt === 'number' ? t.crop.plantedAt : Date.now(),
+      rnd: typeof t.crop.rnd === 'number' ? t.crop.rnd : 1,
+    };
+  }
+  const oldWater = t.crop && typeof t.crop.wateredUntil === 'number'
+    ? (t.crop.wateredUntil - Date.now()) / WATER_MS : 0;
+  const tilled = Boolean(crop || (typeof t.tilled === 'boolean' ? t.tilled : (!decor && !building && dataV < 7)));
+  return {
+    x,
+    y,
+    crop,
+    decor,
+    building,
+    water: isBrookLike({ decor }) ? 1 : (typeof t.water === 'number' ? clamp01(t.water) : clamp01(oldWater)),
+    fert: typeof t.fert === 'number' ? Math.max(MIN_FERT, clamp01(t.fert)) : 1,
+    h: Number.isInteger(t.h) ? Math.max(0, Math.min(MAX_HEIGHT, t.h)) : tileHeight(x, y, N),
+    tilled,
+  };
+}
+
+function loadCells(data, N) {
+  const cells = {};
+  if (data.v >= 9 && data.cells && typeof data.cells === 'object' && !Array.isArray(data.cells)) {
+    const entries = Object.entries(data.cells);
+    if (entries.length < 1 || entries.length > MAX_ISLAND_CELLS) return null;
+    for (const [k, raw] of entries) {
+      const [kx, ky] = k.split(',').map(Number);
+      const x = Number.isInteger(raw?.x) ? raw.x : kx;
+      const y = Number.isInteger(raw?.y) ? raw.y : ky;
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < SEA_MIN || x > SEA_MAX || y < SEA_MIN || y > SEA_MAX) {
+        return null;
+      }
+      cells[cellKey(x, y)] = normalizeTileObject(raw, x, y, N, data.v);
+    }
+    return cells;
+  }
+  if (!Array.isArray(data.tiles)) return null;
+  if (data.v >= 9 && data.tiles.length >= 1 && data.tiles.length <= MAX_ISLAND_CELLS && data.tiles.every((t) => Number.isInteger(t?.x) && Number.isInteger(t?.y))) {
+    for (const raw of data.tiles) {
+      if (raw.x < SEA_MIN || raw.x > SEA_MAX || raw.y < SEA_MIN || raw.y > SEA_MAX) return null;
+      cells[cellKey(raw.x, raw.y)] = normalizeTileObject(raw, raw.x, raw.y, N, data.v);
+    }
+    return cells;
+  }
+  if (data.tiles.length !== N * N) return null;
+  for (let i = 0; i < data.tiles.length; i++) {
     const x = i % N;
     const y = Math.floor(i / N);
-    if (!t || typeof t !== 'object') return newTile(x, y, N, false);
-    const decor = t.decor && DECORS[t.decor] ? t.decor : null;
-    const def = t.building && TOWN_BUILDINGS[t.building.type];
-    const building = !decor && def
-      ? {
-          type: t.building.type,
-          level: Math.max(1, Math.min(BUILDING_MAX_LEVEL, Number(t.building.level) || 1)),
-          floors: def.stackable ? Math.max(1, Math.min(def.maxFloors || MAX_FLOORS, Number(t.building.floors) || 1)) : 1,
-          palette: Number.isInteger(t.building.palette) ? t.building.palette % 6 : (x * 3 + y * 5) % 6,
-          rotation: normalizeRotation(t.building.rotation),
-          damaged: Boolean(t.building.damaged),
-          builtAt: Number(t.building.builtAt) || Date.now(),
-        }
-      : null;
-    let crop = null;
-    if (!decor && !building && t.crop && CROPS[t.crop.key] && typeof t.crop.growth === 'number') {
-      crop = {
-        key: t.crop.key,
-        growth: clamp01(t.crop.growth),
-        plantedAt: typeof t.crop.plantedAt === 'number' ? t.crop.plantedAt : Date.now(),
-        rnd: typeof t.crop.rnd === 'number' ? t.crop.rnd : 1,
-      };
-    }
-    const oldWater = t.crop && typeof t.crop.wateredUntil === 'number'
-      ? (t.crop.wateredUntil - Date.now()) / WATER_MS : 0;
-    const tilled = Boolean(crop || (typeof t.tilled === 'boolean' ? t.tilled : (!decor && !building && data.v < 7)));
-    return {
-      crop,
-      decor,
-      building,
-      water: isBrookLike({ decor }) ? 1 : (typeof t.water === 'number' ? clamp01(t.water) : clamp01(oldWater)),
-      fert: typeof t.fert === 'number' ? Math.max(MIN_FERT, clamp01(t.fert)) : 1,
-      h: Number.isInteger(t.h) ? Math.max(0, Math.min(MAX_HEIGHT, t.h)) : tileHeight(x, y, N),
-      tilled,
-    };
-  });
+    cells[cellKey(x, y)] = normalizeTileObject(data.tiles[i], x, y, N, data.v);
+  }
+  return cells;
 }
 
 export function saveState(state) {
   try {
+    ensureCells(state);
     localStorage.setItem(SAVE_KEY, JSON.stringify(state));
   } catch {
     /* private mode / quota — game keeps running in memory */
@@ -2276,8 +2754,8 @@ export function loadState() {
     const data = JSON.parse(raw);
     if (!data || typeof data !== 'object') return createState();
     const N = GRID_SIZES.includes(Number(data.gridSize)) ? Number(data.gridSize) : GRID_DEFAULT;
-    const tiles = loadTiles(data, N);
-    if (!tiles) return createState();
+    const cells = loadCells(data, N);
+    if (!cells) return createState();
     const buildings = {};
     for (const [k, b] of Object.entries(data.buildings || {})) {
       const slot = Number(k);
@@ -2293,9 +2771,10 @@ export function loadState() {
       }
     }
     const fresh = createState();
-    const validTool = ['seed', 'compost', 'raise', 'lower', 'level', 'grass', 'clear', 'feed'].includes(data.tool)
+    const validTool = ['seed', 'compost', 'raise', 'lower', 'level', 'grass', 'clear', 'feed', 'extend', 'carve'].includes(data.tool)
       || (String(data.tool).startsWith('decor:') && DECORS[String(data.tool).slice(6)])
-      || (String(data.tool).startsWith('town:') && TOWN_BUILDINGS[String(data.tool).slice(5)]);
+      || (String(data.tool).startsWith('town:') && TOWN_BUILDINGS[String(data.tool).slice(5)])
+      || (String(data.tool).startsWith('build:') && BUILDINGS[String(data.tool).slice(6)]);
     const seedStorage = {
       seeds: { ...fresh.seedStorage.seeds, ...(data.seedStorage?.seeds || {}) },
       preferred: CROPS[data.seedStorage?.preferred] ? data.seedStorage.preferred : 'carrot',
@@ -2309,9 +2788,11 @@ export function loadState() {
     const loaded = {
       ...fresh,
       ...data,
-      v: 8,
+      v: 9,
       gridSize: N,
-      tiles,
+      islandRev: 1,
+      cells,
+      tiles: [],
       buildings,
       tool: validTool ? data.tool : 'seed',
       tab: ['farm', 'roads', 'decor', 'town', 'terrain'].includes(data.tab) ? data.tab : 'farm',
@@ -2349,6 +2830,7 @@ export function loadState() {
       } : null,
       buildEventSeq: Number.isFinite(data.buildEventSeq) ? data.buildEventSeq : 0,
     };
+    syncTilesArray(loaded);
     evaluateDiscoveries(loaded);
     return loaded;
   } catch {

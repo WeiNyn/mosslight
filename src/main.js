@@ -1,5 +1,6 @@
 import {
   ANIMALS, CROPS, CROP_ORDER, FLOOR_STACK_COST, GRID_MAX, LAND_EXPAND_COSTS, MAX_FLOORS, MAX_HEIGHT,
+  MAX_ISLAND_CELLS, CARVE_COST,
   REPAIR_COST, ROAD_ORDER, SEED_PACK_QTY, FEED_PACK_QTY,
   UPGRADES, SEASONS, WEATHER, COMPOST_COST, SCULPT_COST, FEED_COST, SLOTS,
   BUILDINGS, BUILDING_ORDER, BUILDING_MAX_LEVEL, TOWN_BUILDINGS, TOWN_BUILDING_ORDER,
@@ -11,12 +12,15 @@ import { initWorld } from './render.js';
 import { createAudio } from './audio.js';
 import {
   advance, applyPreset, autoHarvestAt, autoPlantAt, buildingAuraMult, builtCombos, buyUpgrade,
-  buildScriptInfo, blueprintPreview, startBuildScript, stopBuildScript, toggleBuildScript,
+  buildScriptInfo, blueprintPreview, carveSeaCell, comboPairs, startBuildScript, stopBuildScript, toggleBuildScript,
   advanceBuildScript,
   decodeShareState, demolishBuilding, demolishTileBuilding, depositFeed, depositSeeds, douseFire,
-  encodeShareState, evaluateDiscoveries, evaluateLetters, dynamicEventInfo, eventOf, expandLand, feedAnimals,
-  greetAnimal, gridOf, harvestYield, hasTownBuilding, isAnimalsFed, isSlotMerged, landmarkClusters, loadState,
-  mergedPairs, previewCombos, previewMerges, repairTarget, resetFarm, restoreSnapshot,
+  encodeShareState, evaluateDiscoveries, evaluateLetters, dynamicEventInfo, eventOf, expandLand, extendLandCell,
+  feedAnimals, frontierCells,
+  greetAnimal, gridOf, harvestYield, hasTownBuilding, isAnimalsFed, isSlotMerged, landBounds, landCellCount,
+  landmarkClusters, loadState,
+  mergedPairs, nextExtendCost, previewCombos, previewCombosAtTile, previewMerges, previewMergesAtTile,
+  repairTarget, resetFarm, restoreSnapshot,
   saveState, seasonOf, settlementTier, snapshotState, stackTileBuilding, tapSlot, tapTile,
   tileAt, tileElev, timeOfDay, totalStoredSeeds, townContext, triggerDynamicEvent, rotateBuilding,
   upgradeBuilding, upgradeTileBuilding, weatherOf,
@@ -48,6 +52,7 @@ const el = {
   mutebtn: document.getElementById('mutebtn'),
   tileinfo: document.getElementById('tileinfo'),
   docktabs: document.getElementById('docktabs'),
+  interactbtn: document.getElementById('interactbtn'),
   brushbtn: document.getElementById('brushbtn'),
   undobtn: document.getElementById('undobtn'),
   seedbar: document.getElementById('seedbar'),
@@ -208,8 +213,9 @@ const DEFAULT_CAM = cityDemo
   ? { yaw: Math.PI / 4, pitch: 0.82, zoom: 1.32, panX: 0, panZ: 0 }
   : { yaw: Math.PI / 4, pitch: 0.62, zoom: 1.0, panX: 0, panZ: 0 };
 const PRESET_CAMERAS = {
-  town: { zoom: 1.12, pitch: 0.58, panZ: 0.12 },
-  island: { zoom: 1.08, pitch: 0.58, panX: 0.12 },
+  town: { zoom: 1.04, pitch: 0.58, panZ: 0.12 },
+  island: { zoom: 0.96, pitch: 0.58, panX: 0.3 },
+  atoll: { zoom: 0.88, pitch: 0.62 },
   city_demo: { zoom: 1.32, pitch: 0.82 },
 };
 const cam = {
@@ -222,11 +228,17 @@ const cam = {
 };
 
 function framePreset(id) {
-  const c = PRESET_CAMERAS[id] || { zoom: 1.08 };
-  cam.targetZoom = c.zoom ?? 1.08;
+  const c = PRESET_CAMERAS[id] || {};
+  const b = landBounds(state);
+  const N = gridOf(state);
+  const half = (N - 1) * 0.5;
+  const span = Math.max(10, b.maxX - b.minX + 1, b.maxY - b.minY + 1);
+  const cx = ((b.minX + b.maxX) * 0.5) - half;
+  const cz = ((b.minY + b.maxY) * 0.5) - half;
+  cam.targetZoom = c.zoom ?? Math.max(0.78, Math.min(1.12, 11.4 / span));
   cam.targetPitch = c.pitch ?? DEFAULT_CAM.pitch;
-  cam.targetPanX = c.panX ?? 0;
-  cam.targetPanZ = c.panZ ?? 0;
+  cam.targetPanX = c.panX ?? cx * 0.55;
+  cam.targetPanZ = c.panZ ?? cz * 0.55;
 }
 
 let hover = { x: -1, y: -1 };
@@ -289,12 +301,24 @@ function buildType() {
   return String(state.tool).startsWith('build:') ? state.tool.slice(6) : null;
 }
 
+let moveReturnTool = 'seed';
+
 function moveFromSlot() {
   return String(state.tool).startsWith('move:') ? Number(state.tool.slice(5)) : -1;
 }
 
+function moveFromLegacySlot() {
+  return String(state.tool).startsWith('move-slot:') ? Number(state.tool.slice(10)) : -1;
+}
+
+function moveFromTile() {
+  if (!String(state.tool).startsWith('move-tile:')) return null;
+  const [x, y] = String(state.tool).slice(10).split(',').map(Number);
+  return Number.isInteger(x) && Number.isInteger(y) ? { x, y } : null;
+}
+
 function rotatePlacement() {
-  if (!buildType() && !String(state.tool).startsWith('town:')) {
+  if (!buildType() && !moveFromTile() && moveFromLegacySlot() < 0 && !String(state.tool).startsWith('town:')) {
     setHint('Select a building tool to rotate placement.');
     return;
   }
@@ -305,16 +329,16 @@ function rotatePlacement() {
 }
 
 function slotToolType() {
-  const bt = buildType();
-  if (bt) return bt;
   const mf = moveFromSlot();
   if (mf >= 0 && state.buildings[mf]) return state.buildings[mf].type;
   return null;
 }
 
 function isBrushableTool(tool) {
-  if (tool === 'feed') return false;
+  if (tool === 'feed' || tool === 'interact') return false;
   if (String(tool).startsWith('town:')) return false;
+  if (String(tool).startsWith('build:')) return false;
+  if (String(tool).startsWith('move')) return false;
   return true;
 }
 
@@ -342,7 +366,9 @@ function panByScreen(dx, dy) {
   const scale = 0.016 / cam.zoom;
   const cy = Math.cos(cam.yaw);
   const sy = Math.sin(cam.yaw);
-  const limit = 5.5 + (gridOf(state) - 10) * 0.6;
+  const b = landBounds(state);
+  const span = Math.max(10, b.maxX - b.minX + 1, b.maxY - b.minY + 1);
+  const limit = 6.5 + (span - 10) * 0.72;
   cam.targetPanX = clamp(cam.targetPanX - dx * scale * cy - dy * scale * sy, -limit, limit);
   cam.targetPanZ = clamp(cam.targetPanZ + dx * scale * sy - dy * scale * cy, -limit, limit);
 }
@@ -404,13 +430,59 @@ canvas.addEventListener('pointerdown', (e) => {
     let lastPaintKey = '';
     let strokeSnap = null;
     let strokeMutated = false;
+    let actorDrag = null;
+    let buildingDrag = null;
 
-    if (brushMode && !panMode) {
-      const picked = world.pick(e.clientX, e.clientY, null);
-      if (picked && picked.kind === 'tile') {
+    if (!photoMode && !panMode && e.button === 0 && state.tool === 'interact') {
+      const picked = world.pick(e.clientX, e.clientY, null, true, 'interact');
+      if (picked && (picked.kind === 'animal' || picked.kind === 'villager') && world.canDragActor(picked.kind, picked.id)) {
+        const label = picked.kind === 'villager'
+          ? picked.name
+          : (ANIMALS[picked.species]?.name || picked.species);
+        actorDrag = {
+          kind: picked.kind,
+          id: picked.id,
+          species: picked.species || null,
+          label,
+          active: false,
+          lastDrop: null,
+        };
+      } else if (picked?.kind === 'tile') {
+        const b = tileAt(state, picked.x, picked.y)?.building;
+        if (b) {
+          buildingDrag = {
+            kind: 'tile',
+            fromX: picked.x,
+            fromY: picked.y,
+            name: BUILDINGS[b.type]?.name || TOWN_BUILDINGS[b.type]?.name || b.type,
+            rotation: b.rotation || 0,
+            active: false,
+            lastTile: null,
+          };
+        }
+      } else if (picked?.kind === 'slot' && state.buildings[picked.slot]) {
+        const b = state.buildings[picked.slot];
+        buildingDrag = {
+          kind: 'slot',
+          slot: picked.slot,
+          name: BUILDINGS[b.type]?.name || b.type,
+          rotation: b.rotation || 0,
+          active: false,
+          lastTile: null,
+        };
+      }
+    }
+
+    if (brushMode && !panMode && !actorDrag && !buildingDrag) {
+      const picked = world.pick(e.clientX, e.clientY, null, !isEditingTool(), state.tool);
+      if (picked && (picked.kind === 'tile' || picked.kind === 'frontier')) {
         paintMode = true;
         strokeSnap = snapshotState(state);
-        strokeMutated = actOnTile(picked.x, picked.y, e.clientX, e.clientY, { deferUndo: true }) || strokeMutated;
+        if (picked.kind === 'frontier') {
+          strokeMutated = actOnFrontier(picked.x, picked.y, e.clientX, e.clientY, { deferUndo: true }) || strokeMutated;
+        } else {
+          strokeMutated = actOnTile(picked.x, picked.y, e.clientX, e.clientY, { deferUndo: true }) || strokeMutated;
+        }
         lastPaintKey = `${picked.x},${picked.y}`;
       }
     }
@@ -420,12 +492,14 @@ canvas.addEventListener('pointerdown', (e) => {
       moved: 0,
       pan: panMode,
       paint: paintMode,
+      actor: actorDrag,
+      building: buildingDrag,
       lastPaintKey,
       strokeSnap,
       strokeMutated,
     };
-    if (!paintMode) canvas.classList.add('dragging');
-    if (e.pointerType === 'touch' && !panMode && !paintMode && !photoMode) {
+    if (!paintMode && !actorDrag && !buildingDrag) canvas.classList.add('dragging');
+    if (e.pointerType === 'touch' && !panMode && !paintMode && !actorDrag && !buildingDrag && !photoMode) {
       clearLongPress();
       longPressTimer = setTimeout(() => {
         if (drag && pointers.size === 1 && drag.moved <= 5) {
@@ -456,32 +530,50 @@ canvas.addEventListener('pointermove', (e) => {
       hover = { x: -1, y: -1 };
       buildHover = -1;
       el.tileinfo.hidden = true;
-      canvas.classList.remove('pointing');
+      canvas.classList.remove('pointing', 'grabbable');
       return;
     }
     const st = slotToolType();
     const editingTile = isEditingTool();
-    const picked = world.pick(e.clientX, e.clientY, st, !editingTile);
+    const picked = world.pick(e.clientX, e.clientY, st, !editingTile, state.tool);
     if (st) {
       hover = { x: -1, y: -1 };
       buildHover = picked && picked.kind === 'slot' ? picked.slot : -1;
       const mf = moveFromSlot();
       const canPlace = buildHover >= 0 && (!state.buildings[buildHover] || buildHover === mf);
+      canvas.classList.remove('grabbable');
       canvas.classList.toggle('pointing', canPlace);
       showSlotInfo(buildHover, st, e.clientX, e.clientY);
       return;
     }
     buildHover = -1;
+    if (picked && picked.kind === 'frontier' && state.tool === 'extend') {
+      hover = { kind: 'frontier', x: picked.x, y: picked.y };
+      const cost = nextExtendCost(state);
+      const count = landCellCount(state);
+      canvas.classList.remove('grabbable');
+      canvas.classList.toggle('pointing', cost !== null && (state.sandbox || state.coins >= cost));
+      const costTxt = cost === null ? 'Max 500 cells' : (cost === 0 ? 'Free' : `${cost}◎`);
+      el.tileinfo.innerHTML = `<div class="ti-title">Extend Island (${costTxt})</div><div>Click or drag to add land cell (${count}/${MAX_ISLAND_CELLS})</div>`;
+      positionTileInfo(e.clientX, e.clientY);
+      return;
+    }
     if (picked && (picked.kind === 'fire' || picked.kind === 'animal' || picked.kind === 'villager' || picked.kind === 'boat' || picked.kind === 'cottage')) {
       hover = { x: -1, y: -1 };
-      canvas.classList.add('pointing');
+      const canGrab = state.tool === 'interact'
+        && (picked.kind === 'animal' || picked.kind === 'villager')
+        && world.canDragActor(picked.kind, picked.id);
+      canvas.classList.toggle('grabbable', canGrab);
+      canvas.classList.toggle('pointing', !canGrab);
       if (picked.kind === 'fire') {
         el.tileinfo.innerHTML = '<div class="ti-title">Fire Outbreak!</div><div>Click the flames now to douse the fire (+15◎).</div>';
       } else if (picked.kind === 'animal') {
         const meta = ANIMALS[picked.species];
-        el.tileinfo.innerHTML = `<div class="ti-title">${meta ? meta.name : picked.species} · ${picked.isWild ? 'Wild' : 'Farm'}</div><div>${meta ? meta.desc : 'Click to say hello.'}</div>`;
+        const tip = canGrab ? 'Click to pet · Drag &amp; drop to move' : (meta ? meta.desc : 'Click to say hello.');
+        el.tileinfo.innerHTML = `<div class="ti-title">${meta ? meta.name : picked.species} · ${picked.isWild ? 'Wild' : 'Farm'}</div><div>${tip}</div>`;
       } else if (picked.kind === 'villager') {
-        el.tileinfo.innerHTML = `<div class="ti-title">${picked.name} · ${picked.outfit}</div><div>Click to wave hello!</div>`;
+        const tip = canGrab ? 'Click to wave hello · Drag &amp; drop to move' : 'Click to wave hello!';
+        el.tileinfo.innerHTML = `<div class="ti-title">${picked.name} · ${picked.outfit}</div><div>${tip}</div>`;
       } else if (picked.kind === 'boat') {
         el.tileinfo.innerHTML = `<div class="ti-title">${picked.name}</div><div>Cruising around your island waters. Click to sound horn!</div>`;
       } else {
@@ -493,33 +585,47 @@ canvas.addEventListener('pointermove', (e) => {
       const t = tileAt(state, picked.x, picked.y);
       const h = tileElev(state, picked.x, picked.y);
       const townKey = String(state.tool).startsWith('town:') ? state.tool.slice(5) : null;
+      const farmKey = buildType();
+      const mvTile = moveFromTile();
+      const mvSlot = moveFromLegacySlot();
+      const moving = Boolean(mvTile || mvSlot >= 0);
       const canStackOnTile = Boolean(townKey && t?.building?.type === townKey && TOWN_BUILDINGS[townKey]?.stackable);
-      const isPointing = state.tool === 'compost'
-        ? !!(t && !t.crop && !t.decor && !t.building)
-        : state.tool === 'raise'
-          ? h < MAX_HEIGHT
-          : state.tool === 'lower'
-            ? h > 0
-            : state.tool === 'level'
-              ? h !== 1
-              : state.tool === 'grass'
-                ? !!(t && !t.crop && !t.decor && !t.building && t.tilled)
-                : state.tool === 'clear'
-                  ? !!(t && (t.crop || t.decor || t.building || t.tilled))
-                  : String(state.tool).startsWith('decor:')
-                    ? !!(t && !t.crop && !t.building)
-                    : townKey
-                      ? !!(t && !t.crop && !t.decor && (!t.building || canStackOnTile))
-                      : !!(t && ((t.crop && t.crop.growth >= 1) || t.building));
+      const canGrabBuilding = Boolean(state.tool === 'interact' && t?.building);
+      const isPointing = state.tool === 'interact'
+        ? !!(t && t.crop && !t.building)
+        : state.tool === 'compost'
+          ? !!(t && !t.crop && !t.decor && !t.building)
+          : state.tool === 'raise'
+            ? h < MAX_HEIGHT
+            : state.tool === 'lower'
+              ? h > 0
+              : state.tool === 'level'
+                ? h !== 1
+                : state.tool === 'carve'
+                  ? !!(t && landCellCount(state) > 1 && !t.crop && !t.decor && !t.building)
+                  : state.tool === 'grass'
+                    ? !!(t && !t.crop && !t.decor && !t.building && t.tilled)
+                    : state.tool === 'clear'
+                      ? !!(t && (t.crop || t.decor || t.building || t.tilled))
+                      : String(state.tool).startsWith('decor:')
+                        ? !!(t && !t.crop && !t.building)
+                        : (farmKey || moving)
+                          ? !!(t && !t.crop && !t.decor && !t.building)
+                          : townKey
+                            ? !!(t && !t.crop && !t.decor && (!t.building || canStackOnTile))
+                            : !!(t && ((t.crop && t.crop.growth >= 1) || t.building));
+      canvas.classList.toggle('grabbable', canGrabBuilding);
       canvas.classList.toggle('pointing', isPointing);
       showTileInfo(hover, e.clientX, e.clientY);
     } else if (picked && picked.kind === 'slot' && state.buildings[picked.slot]) {
       hover = { x: -1, y: -1 };
-      canvas.classList.add('pointing');
+      const canGrabSlot = state.tool === 'interact';
+      canvas.classList.toggle('grabbable', canGrabSlot);
+      canvas.classList.toggle('pointing', !canGrabSlot);
       showSlotInfo(picked.slot, null, e.clientX, e.clientY);
     } else {
       hover = { x: -1, y: -1 };
-      canvas.classList.remove('pointing');
+      canvas.classList.remove('pointing', 'grabbable');
       el.tileinfo.hidden = true;
     }
     return;
@@ -535,7 +641,7 @@ canvas.addEventListener('pointermove', (e) => {
     const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
     const mx = (a.x + b.x) / 2;
     const my = (a.y + b.y) / 2;
-    cam.targetZoom = clamp((pinchStart.zoom * d) / pinchStart.d, 0.5, 2.5);
+    cam.targetZoom = clamp((pinchStart.zoom * d) / pinchStart.d, 0.45, 2.8);
     panByScreen(mx - pinchStart.mx, my - pinchStart.my);
     pinchStart.mx = mx;
     pinchStart.my = my;
@@ -544,20 +650,72 @@ canvas.addEventListener('pointermove', (e) => {
 
   if (drag) {
     drag.moved += Math.abs(dx) + Math.abs(dy);
+    if (drag.actor) {
+      if (!drag.actor.active && drag.moved > 6) {
+        if (world.beginDragActor(drag.actor.kind, drag.actor.id)) {
+          drag.actor.active = true;
+          audio.tick();
+          canvas.classList.remove('grabbable');
+          canvas.classList.add('dragging');
+        } else {
+          drag.actor = null;
+        }
+      }
+      if (drag.actor?.active) {
+        const drop = world.pickDropTarget(e.clientX, e.clientY, state);
+        drag.actor.lastDrop = drop;
+        if (drop) world.moveDragActor(drag.actor.kind, drag.actor.id, drop.worldPos, drop.valid);
+        el.tileinfo.innerHTML = `<div class="ti-title">Moving ${drag.actor.label}</div><div>${drop?.valid ? 'Release to place here' : 'Move over island land'}</div>`;
+        positionTileInfo(e.clientX, e.clientY);
+        return;
+      }
+    }
+    if (drag.building) {
+      if (!drag.building.active && drag.moved > 6) {
+        drag.building.active = true;
+        moveReturnTool = 'interact';
+        placementRotation = drag.building.rotation;
+        state.tool = drag.building.kind === 'slot'
+          ? `move-slot:${drag.building.slot}`
+          : `move-tile:${drag.building.fromX},${drag.building.fromY}`;
+        audio.tick();
+        canvas.classList.remove('grabbable');
+        canvas.classList.add('dragging');
+        closeInspector();
+        refreshUi(true);
+      }
+      if (drag.building.active) {
+        const picked = world.pick(e.clientX, e.clientY, null, false, state.tool);
+        if (picked?.kind === 'tile') {
+          hover = { x: picked.x, y: picked.y };
+          drag.building.lastTile = { x: picked.x, y: picked.y };
+          showTileInfo(hover, e.clientX, e.clientY);
+        } else {
+          hover = { x: -1, y: -1 };
+          drag.building.lastTile = null;
+          el.tileinfo.innerHTML = `<div class="ti-title">Moving ${drag.building.name}</div><div>Drop over an empty land plot</div>`;
+          positionTileInfo(e.clientX, e.clientY);
+        }
+        return;
+      }
+    }
     if (drag.paint) {
-      const picked = world.pick(e.clientX, e.clientY, null, false);
-      if (picked && picked.kind === 'tile') {
+      const picked = world.pick(e.clientX, e.clientY, null, false, state.tool);
+      if (picked && (picked.kind === 'tile' || picked.kind === 'frontier')) {
         const k = `${picked.x},${picked.y}`;
         if (k !== drag.lastPaintKey) {
           drag.lastPaintKey = k;
-          if (actOnTile(picked.x, picked.y, e.clientX, e.clientY, { deferUndo: true })) {
+          const ok = picked.kind === 'frontier'
+            ? actOnFrontier(picked.x, picked.y, e.clientX, e.clientY, { deferUndo: true })
+            : actOnTile(picked.x, picked.y, e.clientX, e.clientY, { deferUndo: true });
+          if (ok) {
             drag.strokeMutated = true;
           }
         }
       }
       return;
     }
-    if (drag.moved > 5) {
+    if (drag.moved > 5 && !drag.actor && !drag.building) {
       if (drag.pan) {
         panByScreen(dx, dy);
       } else {
@@ -571,7 +729,8 @@ canvas.addEventListener('pointermove', (e) => {
 
 function isEditingTool() {
   const t = String(state.tool);
-  return t.startsWith('decor:') || t.startsWith('town:') || ['raise', 'lower', 'level', 'clear', 'grass', 'compost'].includes(t);
+  return t.startsWith('decor:') || t.startsWith('town:') || t.startsWith('build:') || t.startsWith('move-tile:') || t.startsWith('move-slot:')
+    || ['raise', 'lower', 'level', 'clear', 'grass', 'compost', 'extend', 'carve'].includes(t);
 }
 
 function endPointer(e) {
@@ -580,10 +739,51 @@ function endPointer(e) {
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinchStart = null;
   if (pointers.size === 0) {
-    canvas.classList.remove('dragging');
+    canvas.classList.remove('dragging', 'grabbable');
+    if (wasDrag?.actor?.active) {
+      const drop = wasDrag.actor.lastDrop;
+      const res = world.endDragActor(
+        wasDrag.actor.kind,
+        wasDrag.actor.id,
+        drop?.worldPos || null,
+        Boolean(drop?.valid),
+        state,
+        performance.now(),
+      );
+      el.tileinfo.hidden = true;
+      if (res?.placed) {
+        if (res.kind === 'animal') audio.animal(res.species);
+        else audio.plant();
+        setHint(`Moved ${wasDrag.actor.label} across the island.`);
+      } else {
+        audio.tick();
+        setHint(`Drop ${wasDrag.actor.label} onto island land.`);
+      }
+      drag = null;
+      return;
+    }
+    if (wasDrag?.building?.active) {
+      const target = wasDrag.building.lastTile;
+      el.tileinfo.hidden = true;
+      if (target) {
+        actOnTile(target.x, target.y, e.clientX, e.clientY);
+        if (String(state.tool).startsWith('move-tile:') || String(state.tool).startsWith('move-slot:')) {
+          state.tool = moveReturnTool;
+          setHint(`Drop ${wasDrag.building.name} onto an empty land plot.`);
+        }
+      } else {
+        state.tool = moveReturnTool;
+        audio.tick();
+        setHint(`Cancelled moving ${wasDrag.building.name}.`);
+      }
+      hover = { x: -1, y: -1 };
+      refreshUi(true);
+      drag = null;
+      return;
+    }
     if (wasDrag && wasDrag.paint && wasDrag.strokeMutated && wasDrag.strokeSnap) {
       pushUndo(wasDrag.strokeSnap);
-    } else if (wasDrag && !wasDrag.paint && !wasDrag.longPress && wasDrag.moved <= 5 && !photoMode) {
+    } else if (wasDrag && !wasDrag.paint && !wasDrag.longPress && wasDrag.moved <= ((wasDrag.actor || wasDrag.building) ? 6 : 5) && !photoMode) {
       act(e.clientX, e.clientY);
     }
     drag = null;
@@ -599,16 +799,42 @@ canvas.addEventListener('pointerleave', () => {
 
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  cam.targetZoom = clamp(cam.targetZoom * (1 - e.deltaY * 0.0012), 0.5, 2.5);
+  cam.targetZoom = clamp(cam.targetZoom * (1 - e.deltaY * 0.0012), 0.45, 2.8);
 }, { passive: false });
 
 /* ----------------------------------------------------------------- action */
 
 const MUTATING_KINDS = new Set([
-  'plant', 'water', 'harvest', 'compost', 'decor', 'town-build', 'stack',
+  'plant', 'water', 'harvest', 'compost', 'decor', 'town-build', 'farm-build', 'move-tile', 'stack',
   'clear-decor', 'clear-crop', 'clear-building', 'clear-soil',
-  'grass', 'feed', 'sculpt',
+  'grass', 'feed', 'sculpt', 'extend-cell', 'carve-cell',
 ]);
+
+function actOnFrontier(x, y, sx, sy, { deferUndo = false } = {}) {
+  if (state.tool !== 'extend') return false;
+  const preSnap = deferUndo ? null : snapshotState(state);
+  const res = extendLandCell(state, x, y);
+  if (res.kind === 'extend-cell') {
+    if (preSnap) pushUndo(preSnap);
+    audio.chime();
+    const pos = world.worldPosOfTile(x, y);
+    world.spawnFx('ring', pos);
+    if (res.cost > 0) world.spawnFx('text', pos, { text: `−${res.cost}◎` });
+    const nextTxt = res.nextCost === null ? 'Max 500 cells reached!' : `Next cell: ${res.nextCost === 0 ? 'Free' : `${res.nextCost}◎`}.`;
+    setHint(`Added land cell (${res.count}/${MAX_ISLAND_CELLS}). ${nextTxt}`);
+    checkProgress(pos);
+    buildDock();
+    refreshUi(true);
+    saveTimer = 4;
+    return true;
+  }
+  if (res.kind === 'poor-land') {
+    setHint(`Need ${res.cost}◎ to extend island (${res.count}/${MAX_ISLAND_CELLS}).`);
+  } else if (res.kind === 'max-land') {
+    setHint(`Island reached maximum ${MAX_ISLAND_CELLS} cells.`);
+  }
+  return false;
+}
 
 function actOnTile(x, y, sx, sy, { deferUndo = false } = {}) {
   const preSnap = deferUndo ? null : snapshotState(state);
@@ -618,6 +844,11 @@ function actOnTile(x, y, sx, sy, { deferUndo = false } = {}) {
   if (res.kind === 'inspect-building') {
     audio.tick();
     openTileInspector(x, y);
+    return false;
+  }
+  if (res.kind === 'inspect-tile') {
+    closeInspector();
+    setHint('Interact mode: click a building to edit, or click/drag people & animals.');
     return false;
   }
 
@@ -657,6 +888,39 @@ function actOnTile(x, y, sx, sy, { deferUndo = false } = {}) {
     setHint(res.morphed
       ? 'Road crossed Brook — built a Footbridge!'
       : `${DECORS[res.key].name} placed. ${DECORS[res.key].desc}`);
+  } else if (res.kind === 'farm-build' || res.kind === 'move-tile') {
+    audio.build();
+    world.pulseTile(x, y, 'plant');
+    world.disturbBirds(pos);
+    world.spawnFx('puff', pos, { color: '#e6d5b8' });
+    const bName = BUILDINGS[res.key]?.name || TOWN_BUILDINGS[res.key]?.name || res.key;
+    if (res.merge) {
+      audio.merge();
+      world.spawnFx('ring', pos);
+      world.spawnFx('text', pos, { text: `✦ ${MERGES[res.merge].name}` });
+      setHint(`${bName} merged into ${MERGES[res.merge].name}! ${MERGES[res.merge].desc}`);
+    } else if (res.combo) {
+      audio.combo();
+      world.spawnFx('ring', pos);
+      world.spawnFx('text', pos, { text: `★ ${COMBOS[res.combo].name}` });
+      setHint(`${bName} ${res.kind === 'move-tile' ? 'moved' : 'built'}! Combo: ${COMBOS[res.combo].name}`);
+    } else {
+      setHint(`${bName} ${res.kind === 'move-tile' ? 'relocated' : 'built! Place matching or partner buildings next to it for merges & combos.'}`);
+    }
+    if (res.kind === 'move-tile') state.tool = moveReturnTool;
+  } else if (res.kind === 'carve-cell') {
+    audio.tick();
+    world.spawnFx('ring', pos);
+    setHint(`Carved cell back to sea (${res.count} land cells).`);
+    buildDock();
+  } else if (res.kind === 'last-land') {
+    setHint('Cannot carve your last remaining land cell.');
+  } else if (res.kind === 'same-tile') {
+    state.tool = moveReturnTool;
+  } else if (res.kind === 'built') {
+    setHint('That plot is already occupied. Pick an empty land plot.');
+  } else if (res.kind === 'poor-build') {
+    setHint(`Need ${res.cost}◎ for a ${BUILDINGS[res.key].name}.`);
   } else if (res.kind === 'town-build') {
     audio.build();
     world.pulseTile(x, y, 'plant');
@@ -683,7 +947,8 @@ function actOnTile(x, y, sx, sy, { deferUndo = false } = {}) {
     world.pulseTile(x, y, 'compost');
     world.spawnFx('puff', pos, { color: '#cbb99d' });
     if (res.refund > 0) world.spawnFx('text', pos, { text: `+${res.refund}◎` });
-    setHint(`Removed ${TOWN_BUILDINGS[res.key].name}.`);
+    const bName = TOWN_BUILDINGS[res.key]?.name || BUILDINGS[res.key]?.name || res.key;
+    setHint(`Removed ${bName}.`);
   } else if (res.kind === 'clear-decor' || res.kind === 'clear-crop' || res.kind === 'clear-soil') {
     audio.demolish();
     world.pulseTile(x, y, 'compost');
@@ -747,7 +1012,12 @@ function actOnTile(x, y, sx, sy, { deferUndo = false } = {}) {
 
 function act(sx, sy) {
   const st = slotToolType();
-  const picked = world.pick(sx, sy, st, !isEditingTool());
+  const picked = world.pick(sx, sy, st, !isEditingTool(), state.tool);
+  if (picked && picked.kind === 'frontier' && state.tool === 'extend') {
+    closeInspector();
+    actOnFrontier(picked.x, picked.y, sx, sy);
+    return;
+  }
   if (st) {
     if (!picked || picked.kind !== 'slot') {
       setHint('Click a highlighted spot around the field, or Cancel.');
@@ -939,12 +1209,45 @@ function showTileInfo(p, sx, sy) {
   const elevText = `${elevName} · Height ${h}/${MAX_HEIGHT}${elevNote}`;
   let title;
   let extra;
-  if (t.building) {
-    const bdef = TOWN_BUILDINGS[t.building.type];
+  const farmKey = buildType();
+  const mvTile = moveFromTile();
+  const mvSlot = moveFromLegacySlot();
+  const movingType = mvTile
+    ? tileAt(state, mvTile.x, mvTile.y)?.building?.type
+    : (mvSlot >= 0 ? state.buildings[mvSlot]?.type : null);
+  const placeKey = farmKey || movingType;
+  if (placeKey && (BUILDINGS[placeKey] || TOWN_BUILDINGS[placeKey]) && !t.building && !t.decor && !t.crop) {
+    const farmDef = BUILDINGS[placeKey];
+    const def = farmDef || TOWN_BUILDINGS[placeKey];
+    const isMove = Boolean(movingType);
+    const costStr = isMove ? 'Move' : (state.sandbox ? 'Free' : `${def.cost}◎`);
+    title = `${isMove ? 'Move' : 'Place'} ${def.name} (${costStr})`;
+    if (farmDef) {
+      const merges = previewMergesAtTile(state, p.x, p.y, placeKey);
+      const combos = previewCombosAtTile(state, p.x, p.y, placeKey);
+      const hints = [];
+      if (merges.length) hints.push(`Merges: ${MERGES[placeKey].name}`);
+      if (combos.length) hints.push(`Combo: ${combos.map((c) => COMBOS[c.id].name).join(', ')}`);
+      extra = hints.join(' · ') || 'Place adjacent to matching or partner buildings for merges & combos';
+    } else {
+      extra = isMove ? 'Click to place building here' : def.desc;
+    }
+  } else if (state.tool === 'carve') {
+    title = 'Carve to Sea';
+    extra = (t.crop || t.decor || t.building)
+      ? 'Clear plot contents first before carving'
+      : landCellCount(state) <= 1
+        ? 'Cannot carve your last remaining cell'
+        : `Click or drag to carve (${state.sandbox ? 'Free' : `${CARVE_COST}◎`})`;
+  } else if (t.building) {
+    const farmDef = BUILDINGS[t.building.type];
+    const bdef = farmDef || TOWN_BUILDINGS[t.building.type];
     const fl = bdef?.stackable && (t.building.floors || 1) > 1 ? ` · ${t.building.floors}F` : '';
     const dmg = t.building.damaged ? ' · Damaged!' : '';
     title = `${bdef ? bdef.name : t.building.type} · Lv ${t.building.level || 1}${fl}${dmg}`;
-    extra = 'Click to inspect, stack, repair, or upgrade';
+    extra = state.tool === 'interact'
+      ? 'Click to edit · Drag &amp; drop to move'
+      : (farmDef ? 'Click to upgrade, move, rotate, or demolish' : 'Click to inspect, stack, move, or upgrade');
   } else if (t.decor) {
     title = DECORS[t.decor].name;
     extra = DECORS[t.decor].desc;
@@ -954,9 +1257,11 @@ function showTileInfo(p, sx, sy) {
     extra = `Water ${Math.round(t.water * 100)}% · soil ${Math.round(t.fert * 100)}% · ×${y}`;
   } else {
     title = t.tilled ? 'Tilled plot' : 'Meadow plot';
-    extra = t.tilled
-      ? `Water ${Math.round(t.water * 100)}% · soil ${Math.round(t.fert * 100)}% · ×${y}`
-      : 'Plant seeds, decorate, place town buildings, or sculpt';
+    extra = state.tool === 'interact'
+      ? 'Interact mode: click a building to edit, or click &amp; drag people/animals'
+      : t.tilled
+        ? `Water ${Math.round(t.water * 100)}% · soil ${Math.round(t.fert * 100)}% · ×${y}`
+        : 'Plant seeds, decorate, place farm or town buildings, or sculpt';
   }
   el.tileinfo.innerHTML = `<div class="ti-title">${title}</div><div>${elevText}</div><div>${extra}</div>`;
   positionTileInfo(sx, sy);
@@ -1176,50 +1481,69 @@ function openTileInspector(x, y) {
   const b = tile?.building;
   if (!b) { closeInspector(); return; }
   inspected = { kind: 'tile', x, y };
-  const def = TOWN_BUILDINGS[b.type];
+  const farmDef = BUILDINGS[b.type];
+  const townDef = TOWN_BUILDINGS[b.type];
+  const def = farmDef || townDef;
   const lvl = b.level || 1;
   const floors = b.floors || 1;
-  const maxF = def?.maxFloors || MAX_FLOORS;
+  const maxF = townDef?.maxFloors || MAX_FLOORS;
   const h = tileElev(state, x, y);
-  const ctx = townContext(state, x, y);
 
-  el.insptitle.textContent = def?.stackable
+  el.insptitle.textContent = townDef?.stackable
     ? `${def.name} · ${floors}F/${maxF}F · Lv ${lvl}/${BUILDING_MAX_LEVEL}`
     : `${def?.name || b.type} · Lv ${lvl}/${BUILDING_MAX_LEVEL}`;
   el.inspsub.textContent = `${heightLabel(h)} (h:${h}) · Plot (${x + 1}, ${y + 1})`;
   el.inspdesc.textContent = def?.desc || '';
 
-  const meta = [];
-  if (b.damaged) meta.push('Damaged (-50% output)');
-  if (ctx.rowhouse) meta.push('Rowhouse (+2◎/morning)');
-  if (ctx.skybridge) meta.push('Skybridge Linked');
-  if (b.type === 'cottage' && ctx.nearPath) meta.push('Flowerbox Stoop');
-  if ((b.type === 'cottage' || b.type === 'block') && ctx.h >= 5) meta.push('Chalet Balcony');
-  if ((b.type === 'cottage' || b.type === 'block') && ctx.nearChapel) meta.push('Chapel Neighbour (+2◎)');
-  if (b.type === 'stall' && (ctx.adjacentSame > 0 || ctx.nearSquare)) meta.push('Market Bazaar');
-  if ((b.type === 'chapel' || b.type === 'church') && ctx.h >= 6) meta.push('Mountain Sanctuary (+3◎)');
-  if (b.type === 'tower' && ctx.h >= 6) meta.push('Summit Lighthouse (+3◎)');
-  if (b.type === 'port') meta.push('Trade Port (doubles cargo ship payouts)');
-  if (b.type === 'harbor') meta.push('Harbor Dock (attracts fishing boats)');
-  if (b.type === 'firehouse') meta.push('Fire Brigade (-50% repair, dispatches firefighter)');
-  if (b.type === 'townhall') meta.push('Town Charter (+15% town morning coins)');
-  if (b.type === 'playground') meta.push('Playground (children & family visits)');
-  el.inspmeta.textContent = meta.join(' · ') || 'Connect paths, neighbours, or hills to unlock town morphs.';
-
-  renderInspectorStorageControls(b, x, y);
-
-  if (def?.stackable) {
-    el.inspstack.hidden = false;
-    if (floors >= maxF) {
-      el.inspstack.textContent = 'Max Floors';
-      el.inspstack.disabled = true;
-    } else {
-      const scost = state.sandbox ? 0 : FLOOR_STACK_COST;
-      el.inspstack.textContent = scost === 0 ? '+Floor (Free)' : `+Floor (${scost}◎)`;
-      el.inspstack.disabled = state.coins < scost;
+  if (farmDef) {
+    const meta = [];
+    if (b.damaged) meta.push('Damaged (-50% output)');
+    if (mergedPairs(state).some((m) => m.kind === 'tile' && ((m.a.x === x && m.a.y === y) || (m.b.x === x && m.b.y === y)))) {
+      meta.push(`Merged: ${MERGES[b.type].name}`);
     }
-  } else {
+    if (buildingAuraMult(state, { x, y }) > 1) meta.push('Bell Gazebo aura (+25%)');
+    const pairNames = comboPairs(state)
+      .filter((c) => c.kind === 'tile' && ((c.a.x === x && c.a.y === y) || (c.b.x === x && c.b.y === y)))
+      .map((c) => COMBOS[c.id].name);
+    if (pairNames.length) meta.push(`Combos: ${[...new Set(pairNames)].join(', ')}`);
+    el.inspmeta.textContent = meta.join(' · ') || 'Place matching or partner buildings adjacent for merges & combos.';
+    el.inspextra.hidden = true;
+    el.inspextra.innerHTML = '';
     el.inspstack.hidden = true;
+  } else {
+    const ctx = townContext(state, x, y);
+    const meta = [];
+    if (b.damaged) meta.push('Damaged (-50% output)');
+    if (ctx.rowhouse) meta.push('Rowhouse (+2◎/morning)');
+    if (ctx.skybridge) meta.push('Skybridge Linked');
+    if (b.type === 'cottage' && ctx.nearPath) meta.push('Flowerbox Stoop');
+    if ((b.type === 'cottage' || b.type === 'block') && ctx.h >= 5) meta.push('Chalet Balcony');
+    if ((b.type === 'cottage' || b.type === 'block') && ctx.nearChapel) meta.push('Chapel Neighbour (+2◎)');
+    if (b.type === 'stall' && (ctx.adjacentSame > 0 || ctx.nearSquare)) meta.push('Market Bazaar');
+    if ((b.type === 'chapel' || b.type === 'church') && ctx.h >= 6) meta.push('Mountain Sanctuary (+3◎)');
+    if (b.type === 'tower' && ctx.h >= 6) meta.push('Summit Lighthouse (+3◎)');
+    if (b.type === 'port') meta.push('Trade Port (doubles cargo ship payouts)');
+    if (b.type === 'harbor') meta.push('Harbor Dock (attracts fishing boats)');
+    if (b.type === 'firehouse') meta.push('Fire Brigade (-50% repair, dispatches firefighter)');
+    if (b.type === 'townhall') meta.push('Town Charter (+15% town morning coins)');
+    if (b.type === 'playground') meta.push('Playground (children & family visits)');
+    el.inspmeta.textContent = meta.join(' · ') || 'Connect paths, neighbours, or hills to unlock town morphs.';
+
+    renderInspectorStorageControls(b, x, y);
+
+    if (townDef?.stackable) {
+      el.inspstack.hidden = false;
+      if (floors >= maxF) {
+        el.inspstack.textContent = 'Max Floors';
+        el.inspstack.disabled = true;
+      } else {
+        const scost = state.sandbox ? 0 : FLOOR_STACK_COST;
+        el.inspstack.textContent = scost === 0 ? '+Floor (Free)' : `+Floor (${scost}◎)`;
+        el.inspstack.disabled = state.coins < scost;
+      }
+    } else {
+      el.inspstack.hidden = true;
+    }
   }
 
   if (b.damaged) {
@@ -1231,20 +1555,21 @@ function openTileInspector(x, y) {
     el.insprepair.hidden = true;
   }
 
+  const upgFn = farmDef ? upgradeCost : townUpgradeCost;
   if (lvl >= BUILDING_MAX_LEVEL) {
     el.inspupgrade.textContent = 'Max Lv';
     el.inspupgrade.disabled = true;
   } else {
-    const cost = state.sandbox ? 0 : townUpgradeCost(b.type, lvl);
+    const cost = state.sandbox ? 0 : upgFn(b.type, lvl);
     el.inspupgrade.textContent = cost === 0 ? 'Upgrade (Free)' : `Upgrade (${cost}◎)`;
     el.inspupgrade.disabled = state.coins < cost;
   }
 
-  let invested = def.cost + FLOOR_STACK_COST * Math.max(0, floors - 1);
-  if (lvl >= 2) invested += townUpgradeCost(b.type, 1);
-  if (lvl >= 3) invested += townUpgradeCost(b.type, 2);
+  let invested = (def?.cost || 0) + (townDef ? FLOOR_STACK_COST * Math.max(0, floors - 1) : 0);
+  if (lvl >= 2) invested += upgFn(b.type, 1);
+  if (lvl >= 3) invested += upgFn(b.type, 2);
   const refund = state.sandbox ? 0 : Math.round(invested * 0.5);
-  el.inspmove.hidden = true;
+  el.inspmove.hidden = false;
   el.insprotate.hidden = false;
   el.insprotate.textContent = `Rotate (${b.rotation || 0}°)`;
   el.inspdemolish.textContent = refund > 0 ? `Demolish (+${refund}◎)` : 'Demolish';
@@ -1279,7 +1604,7 @@ el.inspupgrade.addEventListener('click', () => {
       world.pulseTile(x, y, 'plant');
       world.spawnFx('ring', pos);
       world.spawnFx('text', pos, { text: `Lv ${res.level}!` });
-      setHint(`${TOWN_BUILDINGS[res.key].name} upgraded to Lv ${res.level}!`);
+      setHint(`${TOWN_BUILDINGS[res.key]?.name || BUILDINGS[res.key]?.name || res.key} upgraded to Lv ${res.level}!`);
       openTileInspector(x, y);
       refreshUi(true);
       saveTimer = 4;
@@ -1352,13 +1677,31 @@ el.insprepair.addEventListener('click', () => {
   }
 });
 el.inspmove.addEventListener('click', () => {
-  if (!inspected || inspected.kind !== 'slot' || !state.buildings[inspected.slot]) return;
-  const name = BUILDINGS[state.buildings[inspected.slot].type].name;
-  audio.tick();
-  state.tool = `move:${inspected.slot}`;
-  closeInspector();
-  refreshUi(true);
-  setHint(`Pick an empty ring spot to move the ${name}.`);
+  if (!inspected) return;
+  if (inspected.kind === 'slot' && state.buildings[inspected.slot]) {
+    const b = state.buildings[inspected.slot];
+    const name = BUILDINGS[b.type]?.name || b.type;
+    audio.tick();
+    moveReturnTool = state.tool === 'interact' ? 'interact' : 'seed';
+    placementRotation = b.rotation || 0;
+    state.tool = `move-slot:${inspected.slot}`;
+    closeInspector();
+    refreshUi(true);
+    setHint(`Click an empty land plot to move the ${name} (T to rotate).`);
+    return;
+  }
+  if (inspected.kind === 'tile') {
+    const b = tileAt(state, inspected.x, inspected.y)?.building;
+    if (!b) return;
+    const name = BUILDINGS[b.type]?.name || TOWN_BUILDINGS[b.type]?.name || b.type;
+    audio.tick();
+    moveReturnTool = state.tool === 'interact' ? 'interact' : 'seed';
+    placementRotation = b.rotation || 0;
+    state.tool = `move-tile:${inspected.x},${inspected.y}`;
+    closeInspector();
+    refreshUi(true);
+    setHint(`Click an empty land plot to move the ${name} (T to rotate).`);
+  }
 });
 el.inspdemolish.addEventListener('click', () => {
   if (!inspected) return;
@@ -1386,7 +1729,7 @@ el.inspdemolish.addEventListener('click', () => {
       audio.demolish();
       world.spawnFx('puff', pos, { color: '#cbb99d' });
       if (res.refund > 0) world.spawnFx('text', pos, { text: `+${res.refund}◎` });
-      setHint(`Removed ${TOWN_BUILDINGS[res.key].name}.`);
+      setHint(`Removed ${TOWN_BUILDINGS[res.key]?.name || BUILDINGS[res.key]?.name || res.key}.`);
       closeInspector();
       refreshUi(true);
       saveTimer = 4;
@@ -1397,25 +1740,15 @@ el.inspdemolish.addEventListener('click', () => {
 /* ----------------------------------------------------------- land expand */
 
 function tryExpandLand() {
-  const preSnap = snapshotState(state);
-  const res = expandLand(state);
-  if (res.kind === 'expand') {
-    pushUndo(preSnap);
-    audio.merge();
-    const mid = Math.floor(res.gridSize / 2);
-    const pos = world.worldPosOfTile(mid, mid);
-    world.spawnFx('ring', pos);
-    world.spawnFx('text', pos, { text: `${res.gridSize}×${res.gridSize}!` });
-    setHint(`Island expanded to ${res.gridSize}×${res.gridSize}! New meadow plots unlocked.`);
-    checkProgress(pos);
-    buildDock();
-    refreshUi(true);
-    saveState(state);
-  } else if (res.kind === 'poor-land') {
-    setHint(`Need ${res.cost}◎ to expand island to ${res.gridSize + 2}×${res.gridSize + 2}.`);
-  } else if (res.kind === 'max-land') {
-    setHint(`Already at maximum ${GRID_MAX}×${GRID_MAX} island size.`);
-  }
+  audio.tick();
+  el.studiosheet.hidden = true;
+  state.tab = 'terrain';
+  state.tool = landCellCount(state) >= MAX_ISLAND_CELLS ? 'carve' : 'extend';
+  buildDock();
+  refreshUi(true);
+  setHint(state.tool === 'extend'
+    ? 'Click or drag glowing sea frontier cells to extend your island.'
+    : 'Maximum 500 cells reached — click empty land cells to carve back to sea.');
 }
 
 /* ------------------------------------------------------------------- dock */
@@ -1594,17 +1927,32 @@ function buildDock() {
       el.seedbar.appendChild(sb);
     }
 
-    const N = gridOf(state);
-    const expCost = LAND_EXPAND_COSTS[N];
-    const expBtn = document.createElement('button');
-    expBtn.className = 'seed';
-    expBtn.type = 'button';
-    expBtn.dataset.tool = 'expand';
-    expBtn.innerHTML = `<span class="swatch sculpt">⤢</span><span class="name">${expCost ? `Expand ${N + 2}×${N + 2}` : 'Max Land'}</span><span class="cost">${expCost ? costLabel(expCost) : '16×16'}</span>`;
-    expBtn.addEventListener('click', () => {
-      tryExpandLand();
+    const extCost = nextExtendCost(state);
+    const extBtn = document.createElement('button');
+    extBtn.className = 'seed';
+    extBtn.type = 'button';
+    extBtn.dataset.tool = 'extend';
+    extBtn.innerHTML = `<span class="swatch sculpt">＋</span><span class="name">Extend</span><span class="cost">${extCost === null ? `Max ${MAX_ISLAND_CELLS}` : costLabel(extCost)}</span>`;
+    extBtn.addEventListener('click', () => {
+      audio.tick();
+      state.tool = 'extend';
+      refreshUi(true);
+      setHint(`Extend Land selected (${landCellCount(state)}/${MAX_ISLAND_CELLS} cells). Click or drag sea frontier cells.`);
     });
-    el.seedbar.appendChild(expBtn);
+    el.seedbar.appendChild(extBtn);
+
+    const carveBtn = document.createElement('button');
+    carveBtn.className = 'seed';
+    carveBtn.type = 'button';
+    carveBtn.dataset.tool = 'carve';
+    carveBtn.innerHTML = `<span class="swatch sculpt">≈</span><span class="name">Carve</span><span class="cost">${costLabel(CARVE_COST)}</span>`;
+    carveBtn.addEventListener('click', () => {
+      audio.tick();
+      state.tool = 'carve';
+      refreshUi(true);
+      setHint('Carve Sea selected. Click or drag empty coastal land cells to carve back to sea.');
+    });
+    el.seedbar.appendChild(carveBtn);
   }
 }
 
@@ -1614,8 +1962,30 @@ el.docktabs.addEventListener('click', (e) => {
   selectDockTab(btn.dataset.tab);
 });
 
+function defaultToolForTab(tab) {
+  if (tab === 'roads') return `decor:${ROAD_ORDER[0]}`;
+  if (tab === 'decor') return `decor:${DECOR_ORDER[0]}`;
+  if (tab === 'town') return `town:${TOWN_BUILDING_ORDER[0]}`;
+  if (tab === 'terrain') return 'raise';
+  return 'seed';
+}
+
+function toggleInteractMode(forceOn) {
+  const next = typeof forceOn === 'boolean' ? forceOn : state.tool !== 'interact';
+  audio.tick();
+  if (next) {
+    state.brush = false;
+    state.tool = 'interact';
+    setHint('Interact mode: click buildings to edit, click people/animals to greet, or drag & drop them.');
+  } else {
+    state.tool = defaultToolForTab(state.tab);
+    setHint(`Returned to ${state.tab} tools.`);
+  }
+  refreshUi(true);
+}
+
 function selectDockTab(tab) {
-  if (tab === state.tab) return;
+  if (tab === state.tab && state.tool !== 'interact') return;
   audio.tick();
   state.tab = tab;
   if (tab === 'farm' && !['seed', 'compost', 'feed'].includes(state.tool)) state.tool = 'seed';
@@ -1626,13 +1996,16 @@ function selectDockTab(tab) {
     state.tool = `decor:${DECOR_ORDER[0]}`;
   }
   if (tab === 'town' && !String(state.tool).startsWith('town:') && state.tool !== 'clear') state.tool = `town:${TOWN_BUILDING_ORDER[0]}`;
-  if (tab === 'terrain' && !['raise', 'lower', 'level', 'grass', 'clear'].includes(state.tool)) state.tool = 'raise';
+  if (tab === 'terrain' && !['raise', 'lower', 'level', 'grass', 'clear', 'extend', 'carve'].includes(state.tool)) state.tool = 'raise';
   buildDock();
   refreshUi(true);
 }
 
+el.interactbtn.addEventListener('click', () => toggleInteractMode());
+
 el.brushbtn.addEventListener('click', () => {
   audio.tick();
+  if (state.tool === 'interact') state.tool = defaultToolForTab(state.tab);
   state.brush = !state.brush;
   refreshUi(true);
   setHint(state.brush ? 'Brush mode ON: drag across plots to paint/tend.' : 'Brush mode OFF.');
@@ -1660,10 +2033,11 @@ function refreshUi(force) {
   const discCount = Object.keys(state.discoveries || {}).filter((k) => state.discoveries[k]).length;
   const letterCount = Object.keys(state.claimedLetters || {}).filter((k) => state.claimedLetters[k]).length;
 
+  const cellCount = landCellCount(state);
   const key = [
     state.coins, state.day, seasonOf(state), weatherOf(state), state.seed, state.tool,
     state.tab, state.sandbox ? 1 : 0, state.brush ? 1 : 0, state.speed, fed ? 1 : 0,
-    N, tier.name, tier.count, discCount, letterCount, unreadAlmanac ? 1 : 0,
+    N, cellCount, state.islandRev || 1, tier.name, tier.count, discCount, letterCount, unreadAlmanac ? 1 : 0,
     undoStack.length, clockWord(timeOfDay(state)), Object.keys(state.upgrades).join(','),
     Object.values(state.buildings).map((b) => `${b.type}${b.level || 1}${b.rotation || 0}${b.damaged ? '!' : ''}`).join(','),
     ev || '', state.timeMode, state.weatherOverride, state.hazardsEnabled ? 1 : 0,
@@ -1678,7 +2052,7 @@ function refreshUi(force) {
   el.season.textContent = SEASONS[seasonOf(state)].name;
   el.clock.textContent = clockWord(timeOfDay(state));
   el.weather.textContent = WEATHER[weatherOf(state)].name;
-  el.tierbadge.textContent = `${tier.name} · ${N}×${N}`;
+  el.tierbadge.textContent = `${tier.name} · ${cellCount} cells`;
   el.almanacdot.hidden = !unreadAlmanac;
   el.undobtn.disabled = undoStack.length === 0;
 
@@ -1716,13 +2090,20 @@ function refreshUi(force) {
   }
 
   const townKey = String(state.tool).startsWith('town:') ? state.tool.slice(5) : null;
-  const canRotatePlacement = Boolean(bt || townKey);
+  const mvTile = moveFromTile();
+  const mvSlot = moveFromLegacySlot();
+  const canRotatePlacement = Boolean(bt || mvTile || mvSlot >= 0 || townKey);
   el.rotatebuild.hidden = !canRotatePlacement;
   el.rotatebuild.textContent = `↻ ${placementRotation}°`;
 
   if (bt && BUILDINGS[bt]) {
     const costStr = state.sandbox ? 'Free' : `${BUILDINGS[bt].cost}◎`;
-    el.modetagtext.textContent = `Place ${BUILDINGS[bt].name} (${costStr}) on a spot around the field`;
+    el.modetagtext.textContent = `Place ${BUILDINGS[bt].name} (${costStr}) on any land plot · ${placementRotation}°`;
+    el.modetag.hidden = false;
+  } else if (mvTile || mvSlot >= 0) {
+    const mb = mvTile ? tileAt(state, mvTile.x, mvTile.y)?.building : state.buildings[mvSlot];
+    const mName = BUILDINGS[mb?.type]?.name || TOWN_BUILDINGS[mb?.type]?.name || 'building';
+    el.modetagtext.textContent = `Move ${mName} to an empty land plot · ${placementRotation}°`;
     el.modetag.hidden = false;
   } else if (townKey && TOWN_BUILDINGS[townKey]) {
     const costStr = state.sandbox ? 'Free' : `${TOWN_BUILDINGS[townKey].cost}◎`;
@@ -1740,6 +2121,8 @@ function refreshUi(force) {
     tb.classList.toggle('on', on);
     tb.setAttribute('aria-selected', on ? 'true' : 'false');
   }
+  el.interactbtn.classList.toggle('on', state.tool === 'interact');
+  el.interactbtn.setAttribute('aria-pressed', state.tool === 'interact' ? 'true' : 'false');
   el.brushbtn.classList.toggle('on', state.brush);
   el.brushbtn.setAttribute('aria-pressed', state.brush ? 'true' : 'false');
 
@@ -1757,9 +2140,15 @@ function refreshUi(force) {
     } else if (dt === 'grass') {
       b.classList.toggle('on', state.tool === 'grass');
       b.classList.remove('poor');
-    } else if (dt === 'expand') {
-      const expCost = LAND_EXPAND_COSTS[N];
-      b.classList.toggle('poor', Boolean(expCost && !state.sandbox && state.coins < expCost));
+    } else if (dt === 'extend') {
+      const extCost = nextExtendCost(state);
+      b.classList.toggle('on', state.tool === 'extend');
+      b.classList.toggle('poor', extCost === null || (!state.sandbox && state.coins < extCost));
+      const costEl = b.querySelector('.cost');
+      if (costEl) costEl.textContent = extCost === null ? `Max ${MAX_ISLAND_CELLS}` : (state.sandbox ? 'Free' : `${extCost}◎`);
+    } else if (dt === 'carve') {
+      b.classList.toggle('on', state.tool === 'carve');
+      b.classList.toggle('poor', !state.sandbox && state.coins < CARVE_COST);
     } else if (dt === 'clear') {
       b.classList.toggle('on', state.tool === 'clear');
       b.classList.remove('poor');
@@ -1786,14 +2175,14 @@ function refreshUi(force) {
 
 function refreshShop() {
   const counts = {};
-  let total = 0;
   for (const b of Object.values(state.buildings)) {
-    if (b && b.type) {
-      counts[b.type] = (counts[b.type] || 0) + 1;
-      total += 1;
+    if (b && b.type) counts[b.type] = (counts[b.type] || 0) + 1;
+  }
+  for (const t of state.tiles || []) {
+    if (t?.building && BUILDINGS[t.building.type]) {
+      counts[t.building.type] = (counts[t.building.type] || 0) + 1;
     }
   }
-  const full = total >= SLOTS.length;
 
   for (const li of el.buildlist.children) {
     const id = li.dataset.id;
@@ -1801,14 +2190,9 @@ function refreshShop() {
     const countEl = li.querySelector('.up-count');
     if (countEl) countEl.textContent = counts[id] ? ` ×${counts[id]}` : '';
     const btn = li.querySelector('button');
-    if (full) {
-      btn.textContent = 'Full';
-      btn.disabled = true;
-    } else {
-      const cost = state.sandbox ? 0 : def.cost;
-      btn.textContent = cost === 0 ? 'Free' : `${cost} ◎`;
-      btn.disabled = state.coins < cost;
-    }
+    const cost = state.sandbox ? 0 : def.cost;
+    btn.textContent = cost === 0 ? 'Free' : `${cost} ◎`;
+    btn.disabled = state.coins < cost;
   }
 
   for (const li of el.shoplist.children) {
@@ -1850,7 +2234,7 @@ function buildShop() {
       el.sheet.hidden = true;
       closeInspector();
       refreshUi(true);
-      setHint(`Click a highlighted spot around the field to place the ${def.name}.`);
+      setHint(`Click any empty land plot to place the ${def.name}.`);
     });
     el.buildlist.appendChild(li);
   }
@@ -1979,7 +2363,8 @@ function buildStudio() {
   for (const id of PRESET_ORDER) {
     const p = PRESETS[id];
     const li = document.createElement('li');
-    li.innerHTML = `<div><div class="up-name">${p.name}</div><div class="up-desc">${p.desc}</div></div><button type="button">Grow</button>`;
+    const tagHtml = p.tag ? `<span class="preset-tag">${p.tag}</span>` : '';
+    li.innerHTML = `<div><div class="up-name">${p.name}${tagHtml}</div><div class="up-desc">${p.desc}</div></div><button type="button">Grow</button>`;
     li.querySelector('button').addEventListener('click', () => {
       const preSnap = snapshotState(state);
       if (applyPreset(state, id)) {
@@ -2060,18 +2445,17 @@ function refreshStudio() {
     b.classList.toggle('on', b.dataset.event === activeDyn);
   }
 
-  const N = gridOf(state);
-  el.landsize.textContent = `${N}×${N}`;
-  const expCost = LAND_EXPAND_COSTS[N];
-  if (!expCost) {
-    el.landdesc.textContent = 'Your island is at maximum 16×16 size.';
-    el.expandlandbtn.textContent = 'Max size';
-    el.expandlandbtn.disabled = true;
+  const count = landCellCount(state);
+  const extCost = nextExtendCost(state);
+  el.landsize.textContent = `${count} / ${MAX_ISLAND_CELLS} cells`;
+  if (extCost === null) {
+    el.landdesc.textContent = 'Maximum 500 island cells reached. Use Carve in Terrain to reshape.';
+    el.expandlandbtn.textContent = 'Carve tool';
+    el.expandlandbtn.disabled = false;
   } else {
-    el.landdesc.textContent = `Expand to ${N + 2}×${N + 2} (+2 plots on every side).`;
-    const c = state.sandbox ? 0 : expCost;
-    el.expandlandbtn.textContent = c === 0 ? 'Expand (Free)' : `Expand (${c}◎)`;
-    el.expandlandbtn.disabled = state.coins < c;
+    el.landdesc.textContent = `Next cell: ${extCost === 0 ? 'Free' : `${extCost}◎`}. Extend or carve cell-by-cell in Terrain.`;
+    el.expandlandbtn.textContent = 'Extend tool';
+    el.expandlandbtn.disabled = false;
   }
 
   for (const b of el.timegroup.querySelectorAll('button[data-time]')) {
@@ -2383,8 +2767,13 @@ el.closepostcard.addEventListener('click', () => {
 /* --------------------------------------------------------------- controls */
 
 function cancelSlotMode() {
-  if (!slotToolType()) return;
-  state.tool = 'seed';
+  if (state.tool === 'interact') {
+    toggleInteractMode(false);
+    return;
+  }
+  const isMove = Boolean(moveFromTile() || moveFromLegacySlot() >= 0 || slotToolType());
+  if (!isMove && !buildType() && !String(state.tool).startsWith('town:')) return;
+  state.tool = isMove ? moveReturnTool : 'seed';
   buildHover = -1;
   el.tileinfo.hidden = true;
   refreshUi(true);
@@ -2475,8 +2864,11 @@ window.addEventListener('keydown', (e) => {
   }
   if (photoMode) return;
 
-  if (k === 'b') {
+  if (k === 'i') {
+    toggleInteractMode();
+  } else if (k === 'b') {
     audio.tick();
+    if (state.tool === 'interact') state.tool = defaultToolForTab(state.tab);
     state.brush = !state.brush;
     refreshUi(true);
   } else if (k === 't') {
@@ -2590,7 +2982,7 @@ function frame(now) {
 
   world.render(state, cam, now, {
     hover,
-    buildMode: buildType(),
+    buildMode: null,
     buildHover,
     moveFrom: moveFromSlot(),
     placementRotation,
@@ -2628,7 +3020,12 @@ setHint(loadedFromLink
   : 'Drag to rotate, scroll to zoom. Plant, sculpt hills up to 10, or build a town!');
 if (loadedFromLink) el.hint.classList.add('show');
 window.mosslightDebug = {
-  state, world, cam, applyPreset, expandLand, advance, tapTile, landmarkClusters,
+  state, world, cam, applyPreset, expandLand, extendLandCell, carveSeaCell, landCellCount, frontierCells, nextExtendCost,
+  tileAt, advance, tapTile, landmarkClusters, toggleInteractMode, openTileInspector,
+  listVisibleActors: () => world.listVisibleActors(),
+  beginDragActor: (kind, id) => world.beginDragActor(kind, id),
+  moveDragActor: (kind, id, pos, valid) => world.moveDragActor(kind, id, pos, valid),
+  endDragActor: (kind, id, pos, valid) => world.endDragActor(kind, id, pos, valid, state, performance.now()),
   buildScriptInfo, blueprintPreview, startBuildScript, advanceBuildScript,
   snapshotState, restoreSnapshot, saveState, triggerDynamicEvent, dynamicEventInfo,
 };

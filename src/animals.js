@@ -1,8 +1,9 @@
 import * as THREE from '../vendor/three.module.min.js';
 import {
-  gridOf, hasBuilding, hasTownBuilding, maxTownBuildingLevel, tileElev,
+  gridOf, hasBuilding, hasTownBuilding, maxTownBuildingLevel, tileAt, tileElev,
   totalBuildingCount, totalStoredSeeds,
 } from './game.js';
+import { SEA_MIN, SEA_MAX } from './content.js';
 import { makeAnimalMesh, makeBirdMesh, makeVillagerMesh } from './meshes.js';
 
 function lerpExp(a, b, rate, dtSec) {
@@ -98,13 +99,20 @@ export function initLivingWorld({
     'statue', 'gazebo', 'fence_wood', 'haystack', 'signpost',
   ]);
 
+  function isCottageHeadland(gx, gy) {
+    return gx >= -2 && gx <= -1 && gy >= -2 && gy <= -1;
+  }
+
   function waterAt(state, x, z) {
     const N = gridOf(state);
     const half = (N - 1) * 0.5;
     const gx = Math.round(x + half);
     const gy = Math.round(z + half);
-    if (gx >= 0 && gx < N && gy >= 0 && gy < N && state.tiles[gy * N + gx]?.decor === 'brook') return true;
-    return Math.abs(x - bounds.pondCenter.x) < 0.96 && Math.abs(z - bounds.pondCenter.z) < 0.96;
+    if (Math.abs(x - bounds.pondCenter.x) < 0.96 && Math.abs(z - bounds.pondCenter.z) < 0.96) return true;
+    const tile = tileAt(state, gx, gy);
+    if (tile) return tile.decor === 'brook';
+    if (isCottageHeadland(gx, gy)) return false;
+    return true;
   }
 
   function blockedAt(state, x, z) {
@@ -113,10 +121,10 @@ export function initLivingWorld({
     const half = (N - 1) * 0.5;
     const gx = Math.round(x + half);
     const gy = Math.round(z + half);
-    if (gx >= 0 && gx < N && gy >= 0 && gy < N) {
-      const tile = state.tiles[gy * N + gx];
-      if (tile?.building && tile.building.type !== 'playground') return true;
-      if (tile && BLOCK_DECOR.has(tile.decor)) return true;
+    const tile = tileAt(state, gx, gy);
+    if (tile) {
+      if (tile.building && tile.building.type !== 'playground') return true;
+      if (BLOCK_DECOR.has(tile.decor)) return true;
     }
     for (const sv of bounds.slotVisuals) {
       if (state.buildings?.[sv.id] && Math.hypot(x - sv.pos.x, z - sv.pos.z) < 0.52) return true;
@@ -124,7 +132,6 @@ export function initLivingWorld({
     return false;
   }
 
-  const NAV_LIMIT = 2;
   const NAV_CLIMB = 0.42;
   const NAV_DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   let navSig = '';
@@ -151,15 +158,13 @@ export function initLivingWorld({
   }
 
   function walkableCell(state, cx, cy) {
-    const n = gridOf(state);
-    if (cx < -NAV_LIMIT || cy < -NAV_LIMIT || cx > n + NAV_LIMIT - 1 || cy > n + NAV_LIMIT - 1) return false;
-    const p = cellWorld(cx, cy, n);
+    if (cx < SEA_MIN || cy < SEA_MIN || cx > SEA_MAX || cy > SEA_MAX) return false;
+    const p = cellWorld(cx, cy, gridOf(state));
     return !blockedAt(state, p.x, p.z);
   }
 
   function nearestWalkable(state, gx, gy) {
-    const n = gridOf(state);
-    const clamp = (v) => Math.max(-NAV_LIMIT, Math.min(n + NAV_LIMIT - 1, v));
+    const clamp = (v) => Math.max(SEA_MIN, Math.min(SEA_MAX, v));
     const sx = clamp(Math.round(gx));
     const sy = clamp(Math.round(gy));
     for (let r = 0; r <= 5; r++) {
@@ -200,7 +205,8 @@ export function initLivingWorld({
     const parent = new Map();
     const closed = new Set();
 
-    while (open.length) {
+    let steps = 0;
+    while (open.length && steps++ < 900) {
       let bi = 0;
       for (let i = 1; i < open.length; i++) if (open[i].f < open[bi].f) bi = i;
       const cur = open.splice(bi, 1)[0];
@@ -214,6 +220,7 @@ export function initLivingWorld({
           path.push({ x, y });
           key = parent.get(key);
         }
+        navStats.pathMs += performance.now() - t0;
         return path.reverse();
       }
       for (const [dx, dy] of NAV_DIRS) {
@@ -233,8 +240,8 @@ export function initLivingWorld({
   }
 
   function navSignature(state) {
-    const parts = [String(gridOf(state))];
-    for (const t of state.tiles) parts.push(`${t.h}:${t.decor || ''}:${t.building?.type || ''}`);
+    const parts = [String(gridOf(state)), String(state.islandRev || 1)];
+    for (const t of state.tiles) parts.push(`${t.x},${t.y}:${t.h}:${t.decor || ''}:${t.building?.type || ''}`);
     for (const [slot, b] of Object.entries(state.buildings || {})) {
       if (b) parts.push(`s${slot}:${b.type}`);
     }
@@ -357,7 +364,7 @@ export function initLivingWorld({
   }
 
   let pastureSpots = makePastureSpots(bounds.gridSize);
-  let cottageHome = gridToWorld(-1.2, -0.5, 2.5, bounds.gridSize);
+  let cottageHome = gridToWorld(-1.2, -1.1, 2.5, bounds.gridSize);
 
   /* --------------------------------------------------------------- duck */
   const duckMesh = makeAnimalMesh('duck');
@@ -673,7 +680,7 @@ export function initLivingWorld({
     animalRegistry.forEach((a) => { a.nav = null; });
     villagerRegistry.forEach((v) => { v.nav = null; });
     lastNavSigAt = -Infinity;
-    cottageHome = gridToWorld(-1.2, -0.5, 2.5, bounds.gridSize);
+    cottageHome = gridToWorld(-1.2, -1.1, 2.5, bounds.gridSize);
 
     const newPads = makeFrogPads(bounds.pondCenter);
     frogs.forEach((f, i) => {
@@ -740,8 +747,152 @@ export function initLivingWorld({
     };
   }
 
+  function lookupActor(kind, id) {
+    if (kind === 'villager') return villagerRegistry.get(id) || null;
+    if (kind === 'animal') return animalRegistry.get(id) || null;
+    return null;
+  }
+
+  function canDragActor(kind, id) {
+    const actor = lookupActor(kind, id);
+    if (!actor || !actor.group.visible) return false;
+    if (kind === 'animal' && ['bird', 'seagull', 'duck'].includes(actor.species)) return false;
+    return true;
+  }
+
+  function beginDragActor(kind, id) {
+    if (!canDragActor(kind, id)) return null;
+    const actor = lookupActor(kind, id);
+    actor.dragging = true;
+    const pos = actor.group.position;
+    actor.dragOrigin = {
+      x: actor.x ?? actor.basePos?.x ?? pos.x,
+      y: actor.y ?? actor.basePos?.y ?? pos.y,
+      z: actor.z ?? actor.basePos?.z ?? pos.z,
+    };
+    actor.nav = null;
+    actor.pendingTask = null;
+    actor.chatUntil = 0;
+    actor.seated = false;
+    actor.fishing = false;
+    actor.feedTarget = null;
+    actor.doorVisit = null;
+    if (actor.rodMesh) actor.rodMesh.visible = false;
+    return {
+      kind,
+      id,
+      species: actor.species || null,
+      name: actor.name || null,
+      role: actor.role || null,
+      outfit: actor.outfit || null,
+    };
+  }
+
+  function moveDragActor(kind, id, worldPos) {
+    const actor = lookupActor(kind, id);
+    if (!actor || !actor.dragging || !worldPos) return false;
+    const liftY = worldPos.y + 0.52;
+    actor.group.position.set(worldPos.x, liftY, worldPos.z);
+    if (actor.species !== 'frog') {
+      actor.x = worldPos.x;
+      actor.y = liftY;
+      actor.z = worldPos.z;
+    }
+    return true;
+  }
+
+  function endDragActor(kind, id, worldPos, valid, state, now) {
+    const actor = lookupActor(kind, id);
+    if (!actor) return null;
+    actor.dragging = false;
+    if (valid && worldPos) {
+      const gy = surfaceY(state, worldPos.x, worldPos.z);
+      if (actor.species === 'frog' && actor.basePos) {
+        actor.basePos.set(worldPos.x, gy + 0.04, worldPos.z);
+        actor.group.position.copy(actor.basePos);
+      } else {
+        actor.x = worldPos.x;
+        actor.z = worldPos.z;
+        actor.y = gy;
+        actor.tx = worldPos.x;
+        actor.tz = worldPos.z;
+        actor.nav = null;
+        actor.wait = 2.4;
+        actor.hopUntil = now + 700;
+        actor.group.position.set(actor.x, actor.y, actor.z);
+      }
+      spawnFx('puff', actor.group.position, { color: '#ecd07a' });
+      spawnFx('text', actor.group.position, { text: kind === 'animal' ? '♥' : '✦' });
+      return {
+        placed: true,
+        kind,
+        id,
+        species: actor.species || null,
+        name: actor.name || null,
+        worldPos: actor.group.position.clone(),
+      };
+    }
+
+    const orig = actor.dragOrigin;
+    if (orig) {
+      if (actor.species === 'frog' && actor.basePos) {
+        actor.basePos.set(orig.x, orig.y, orig.z);
+        actor.group.position.copy(actor.basePos);
+      } else {
+        actor.x = orig.x;
+        actor.y = orig.y;
+        actor.z = orig.z;
+        actor.tx = orig.x;
+        actor.tz = orig.z;
+        actor.nav = null;
+        actor.group.position.set(orig.x, orig.y, orig.z);
+      }
+    }
+    actor.dragOrigin = null;
+    return {
+      placed: false,
+      kind,
+      id,
+      species: actor.species || null,
+      name: actor.name || null,
+      worldPos: actor.group.position.clone(),
+    };
+  }
+
+  function listVisibleActors() {
+    const animals = [];
+    for (const [id, a] of animalRegistry.entries()) {
+      if (!a.group.visible) continue;
+      animals.push({
+        id,
+        species: a.species,
+        isWild: Boolean(a.isWild),
+        x: a.group.position.x,
+        z: a.group.position.z,
+        draggable: canDragActor('animal', id),
+      });
+    }
+    const visVillagers = [];
+    for (const [id, v] of villagerRegistry.entries()) {
+      if (!v.group.visible) continue;
+      visVillagers.push({
+        id,
+        name: v.name,
+        role: v.role,
+        x: v.group.position.x,
+        z: v.group.position.z,
+        draggable: canDragActor('villager', id),
+      });
+    }
+    return { animals, villagers: visVillagers };
+  }
+
   function updateRoamer(a, state, now, dtSec, pickTarget) {
     if (!a.group.visible) return;
+    if (a.dragging) {
+      poseAnimal(a, true, now, Math.max(dtSec, 0.016), (a.speed || 0.7) * 1.4);
+      return;
+    }
     if (a.feedTarget && now < a.feedUntil) {
       a.tx = a.feedTarget.x;
       a.tz = a.feedTarget.z;
@@ -812,7 +963,7 @@ export function initLivingWorld({
     const sheepCount = Math.min(3, (hasBarn ? 1 : 0) + dairyCount);
     const pigCount = Math.min(2, (hasBarn ? 1 : 0) + (hasFeeder ? 1 : 0));
     const horseCount = Math.min(2, (barnMaxLvl >= 2 || hasFeeder || totalB >= 6) ? (hasFeeder && barnMaxLvl >= 2 ? 2 : 1) : 0);
-    const hasHighland = state.tiles.some((ti, idx) => tileElev(state, idx % N, Math.floor(idx / N)) >= 2);
+    const hasHighland = state.tiles.some((ti) => tileElev(state, ti.x, ti.y) >= 2);
     const goatCount = Math.min(2, hasHighland && (hasBarn || hasFeeder || totalB >= 4) ? (hasFeeder ? 2 : 1) : 0);
     const brookCount = state.tiles.filter((ti) => ti.decor === 'brook' || ti.decor === 'bridge').length;
     const gooseCount = Math.min(2, (brookCount >= 2 || hasHarbor || hasBuilding(state, 'boathouse')) ? 2 : 0);
@@ -864,6 +1015,7 @@ export function initLivingWorld({
 
     // Frogs
     frogs.forEach((f, i) => {
+      if (f.dragging) return;
       const hop = now < f.hopUntil ? Math.sin(((f.hopUntil - now) / 700) * Math.PI) * 0.22 : 0;
       f.group.position.set(f.basePos.x, f.basePos.y + hop + Math.sin(now / 650 + i) * 0.006, f.basePos.z);
     });
@@ -877,13 +1029,16 @@ export function initLivingWorld({
     const socialSpots = [];
     const brookSpots = [];
 
-    for (let i = 0; i < state.tiles.length; i++) {
-      const tile = state.tiles[i];
-      const gx = i % N;
-      const gy = Math.floor(i / N);
+    const meadowSpots = [];
+    for (const tile of state.tiles) {
+      const gx = tile.x;
+      const gy = tile.y;
       const wp = gridToWorld(gx, gy, 0, N);
       const h = tileElev(state, gx, gy);
       if (h >= 2 && !tile.building && !tile.crop) highSpots.push(wp);
+      if (!tile.building && !tile.crop && (!tile.decor || !BLOCK_DECOR.has(tile.decor)) && tile.decor !== 'brook') {
+        meadowSpots.push(wp);
+      }
       if (tile.decor === 'bench' || tile.decor === 'picnic') {
         benches.push(wp);
       }
@@ -902,10 +1057,14 @@ export function initLivingWorld({
       if (tile.building?.type === 'playground') playgroundSpots.push(wp);
     }
 
-    const pickPastureOrFeeder = (spread = 0.8) => {
+    const pickPastureOrFeeder = (spread = 0.7) => {
       if (feederSpots.length && Math.random() < 0.4) {
         const fp = feederSpots[Math.floor(Math.random() * feederSpots.length)];
         return { x: fp.x + (Math.random() - 0.5) * 0.7, z: fp.z + 0.45 + (Math.random() - 0.5) * 0.4 };
+      }
+      if (meadowSpots.length) {
+        const wp = meadowSpots[Math.floor(Math.random() * meadowSpots.length)];
+        return { x: wp.x + (Math.random() - 0.5) * spread, z: wp.z + (Math.random() - 0.5) * spread };
       }
       const [gx, gy] = pastureSpots[Math.floor(Math.random() * pastureSpots.length)];
       const wp = gridToWorld(gx, gy, 0, N);
@@ -967,27 +1126,17 @@ export function initLivingWorld({
     }
 
     for (const r of rabbits) {
-      updateRoamer(r, state, now, dtSec, () => {
-        const gx = Math.random() < 0.5 ? -1.4 + Math.random() * 0.6 : N - 0.2 + Math.random() * 0.6;
-        const gy = 1.5 + Math.random() * (N - 2);
-        const wp = gridToWorld(gx, gy, 0, N);
-        return { x: wp.x, z: wp.z };
-      });
+      updateRoamer(r, state, now, dtSec, () => pickPastureOrFeeder(0.5));
       r.group.visible = !rainy && (flowerCount > 0 || state.tiles.some((ti) => ti.crop?.key === 'berry' || ti.crop?.key === 'carrot') || Math.sin(now / 15000) > -0.3);
     }
 
-    updateRoamer(deer, state, now, dtSec, () => {
-      const wp = gridToWorld(-1.55, 2 + Math.random() * (N - 2.5), 0, N);
-      return { x: wp.x, z: wp.z };
-    });
+    updateRoamer(deer, state, now, dtSec, () => pickPastureOrFeeder(0.6));
 
-    updateRoamer(fox, state, now, dtSec, () => {
-      const wp = gridToWorld(1 + Math.random() * (N - 2), N + 0.35, 0, N);
-      return { x: wp.x, z: wp.z };
-    });
+    updateRoamer(fox, state, now, dtSec, () => pickPastureOrFeeder(0.6));
 
     /* ------------------------------------------- villagers & automation AI */
     const barnSlot = bList.find(([, b]) => b && b.type === 'barn');
+    const barnTile = state.tiles.find((ti) => ti.building?.type === 'barn');
     const dockPos = gridToWorld(N - 0.5, -0.5, 0, N);
     const isSunset = t >= 0.7 && t <= 0.86;
     const isEvening = t >= 0.68 && t <= 0.92;
@@ -1048,6 +1197,10 @@ export function initLivingWorld({
         v.group.visible = hasSeedStore || barnMaxLvl >= 2;
       }
       if (!v.group.visible) continue;
+      if (v.dragging) {
+        poseVillager(v, 'chat', now, Math.max(dtSec, 0.016));
+        continue;
+      }
 
       if (v.doorVisit?.phase === 'inside') {
         v.group.visible = false;
@@ -1083,22 +1236,22 @@ export function initLivingWorld({
           let pickedTask = null;
 
           if (hasSeedStore && state.seedStorage?.autoHarvest !== false && onAutoHarvest) {
-            const ripeIdx = state.tiles.findIndex((ti) => ti.crop && ti.crop.growth >= 1);
-            if (ripeIdx >= 0) {
-              pickedTask = { kind: 'harvest', gx: ripeIdx % N, gy: Math.floor(ripeIdx / N) };
+            const ripeTile = state.tiles.find((ti) => ti.crop && ti.crop.growth >= 1);
+            if (ripeTile) {
+              pickedTask = { kind: 'harvest', gx: ripeTile.x, gy: ripeTile.y };
             }
           }
           if (!pickedTask && hasSeedStore && state.seedStorage?.autoPlant !== false && (storedSeeds > 0 || state.sandbox) && onAutoPlant) {
-            const tilledIdx = state.tiles.findIndex((ti) => !ti.decor && !ti.building && !ti.crop && ti.tilled);
-            if (tilledIdx >= 0) {
-              pickedTask = { kind: 'plant', gx: tilledIdx % N, gy: Math.floor(tilledIdx / N) };
+            const tilledTile = state.tiles.find((ti) => !ti.decor && !ti.building && !ti.crop && ti.tilled);
+            if (tilledTile) {
+              pickedTask = { kind: 'plant', gx: tilledTile.x, gy: tilledTile.y };
               v.carryingSeeds = true;
             }
           }
           if (!pickedTask && hasBarn && onAutoWater) {
-            const dryIdx = state.tiles.findIndex((ti) => ti.crop && ti.crop.growth < 1 && ti.water < 0.45);
-            if (dryIdx >= 0) {
-              pickedTask = { kind: 'water', gx: dryIdx % N, gy: Math.floor(dryIdx / N) };
+            const dryTile = state.tiles.find((ti) => ti.crop && ti.crop.growth < 1 && ti.water < 0.45);
+            if (dryTile) {
+              pickedTask = { kind: 'water', gx: dryTile.x, gy: dryTile.y };
             }
           }
           if (pickedTask) {
@@ -1226,14 +1379,11 @@ export function initLivingWorld({
             const ripe = [];
             const dry = [];
             const planted = [];
-            for (let ti = 0; ti < state.tiles.length; ti++) {
-              const tile = state.tiles[ti];
+            for (const tile of state.tiles) {
               if (!tile.crop) continue;
-              const gx = ti % N;
-              const gy = Math.floor(ti / N);
-              if (tile.crop.growth >= 1) ripe.push([gx, gy]);
-              else if (tile.water < 0.35) dry.push([gx, gy]);
-              else planted.push([gx, gy]);
+              if (tile.crop.growth >= 1) ripe.push([tile.x, tile.y]);
+              else if (tile.water < 0.35) dry.push([tile.x, tile.y]);
+              else planted.push([tile.x, tile.y]);
             }
             const pool = ripe.length ? ripe : dry.length ? dry : planted;
             if (pool.length && Math.random() < 0.82) {
@@ -1241,6 +1391,10 @@ export function initLivingWorld({
               const wp = gridToWorld(gx, gy, 0, N);
               v.tx = wp.x + (Math.random() - 0.5) * 0.35;
               v.tz = wp.z + (Math.random() - 0.5) * 0.35;
+            } else if (v.role === 'farmer' && barnTile) {
+              const sp = gridToWorld(barnTile.x, barnTile.y, 0, N);
+              v.tx = sp.x + (Math.random() - 0.5) * 0.6;
+              v.tz = sp.z + (Math.random() - 0.5) * 0.6;
             } else if (v.role === 'farmer' && barnSlot && bounds.slotVisuals[Number(barnSlot[0])]) {
               const sp = bounds.slotVisuals[Number(barnSlot[0])].pos;
               v.tx = sp.x + (Math.random() - 0.5) * 0.6;
@@ -1290,13 +1444,20 @@ export function initLivingWorld({
 
     // Combo courier
     const routePair = pairs.find((p) => ['grain', 'flour', 'pasture', 'butter'].includes(p.id));
-    if (routePair && bounds.slotVisuals[routePair.a] && bounds.slotVisuals[routePair.b]) {
+    let pa = null;
+    let pb = null;
+    if (routePair?.kind === 'tile') {
+      pa = gridToWorld(routePair.a.x, routePair.a.y, tileElev(state, routePair.a.x, routePair.a.y), N);
+      pb = gridToWorld(routePair.b.x, routePair.b.y, tileElev(state, routePair.b.x, routePair.b.y), N);
+    } else if (routePair && bounds.slotVisuals[routePair.a] && bounds.slotVisuals[routePair.b]) {
+      pa = bounds.slotVisuals[routePair.a].pos;
+      pb = bounds.slotVisuals[routePair.b].pos;
+    }
+    if (pa && pb) {
       courier.group.visible = true;
       courier.t += dtSec * 0.24 * courier.dir;
       if (courier.t >= 1) { courier.t = 1; courier.dir = -1; }
       else if (courier.t <= 0) { courier.t = 0; courier.dir = 1; }
-      const pa = bounds.slotVisuals[routePair.a].pos;
-      const pb = bounds.slotVisuals[routePair.b].pos;
       const cx = pa.x + (pb.x - pa.x) * courier.t;
       const cz = pa.z + (pb.z - pa.z) * courier.t;
       const cy = pa.y + (pb.y - pa.y) * courier.t + (effSpeed > 0 ? Math.abs(Math.sin(now / 150)) * 0.025 : 0);
@@ -1348,6 +1509,11 @@ export function initLivingWorld({
     tossFeed,
     interactAnimal,
     interactVillager,
+    canDragActor,
+    beginDragActor,
+    moveDragActor,
+    endDragActor,
+    listVisibleActors,
     stats: navStatsNow,
     resetStats: resetNavStats,
     isWalkableAt: (state, x, z) => !blockedAt(state, x, z),

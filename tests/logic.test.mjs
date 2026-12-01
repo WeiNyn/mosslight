@@ -2,11 +2,14 @@ import './setup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  advance, advanceBuildScript, applyPreset, autoHarvestAt, blueprintPreview, buildScriptInfo, createState,
-  dailyIncome, decodeShareState, dynamicEventInfo, encodeShareState, landmarkClusters, loadState, restoreSnapshot, saveState,
-  snapshotState, stackTileBuilding, startBuildScript, tapSlot, tapTile, tileAt, triggerDynamicEvent, rotateBuilding,
+  advance, advanceBuildScript, applyPreset, autoHarvestAt, blueprintPreview, buildScriptInfo, carveSeaCell,
+  comboPairs, createState, dailyIncome, decodeShareState, demolishTileBuilding, dynamicEventInfo, encodeShareState,
+  extendLandCell, isReservedLandmarkCell, landCellCount, landmarkClusters, loadState, mergedPairs, moveSlotBuildingToTile, moveTileBuilding, nextExtendCost,
+  restoreSnapshot, rotateBuilding, saveState, snapshotState, stackTileBuilding, startBuildScript, tapSlot, tapTile,
+  tileAt, triggerDynamicEvent, upgradeTileBuilding,
 } from '../src/game.js';
-import { BLUEPRINT_ORDER, DECORS, PRESET_ORDER } from '../src/content.js';
+import { BLUEPRINT_ORDER, BUILDINGS, DECORS, MAX_ISLAND_CELLS, PRESET_ORDER, PRESETS, SEA_MAX, SEA_MIN } from '../src/content.js';
+import { pointInLoop, signedArea, smoothAndOffsetLoop, traceIslandLoops } from '../src/coastline.js';
 import { malformedSaveFixture, v3SaveFixture, v8SaveFixture } from './fixtures.mjs';
 
 test('building rotation persists through saves, shares, and inspector changes', () => {
@@ -155,11 +158,29 @@ test('challenge becomes urgent during final fifteen seconds', () => {
 });
 
 test('all presets apply with valid grids', () => {
+  assert.ok(PRESET_ORDER.includes('atoll'));
   for (const id of PRESET_ORDER) {
     const s = createState();
     assert.equal(applyPreset(s, id), true, id);
-    assert.equal(s.tiles.length, s.gridSize * s.gridSize, id);
+    assert.ok(s.tiles.length >= 60 && s.tiles.length <= MAX_ISLAND_CELLS, id);
     assert.ok(s.gridSize >= 10 && s.gridSize <= 16, id);
+    const hasOutOfSquare = s.tiles.some((t) => t.x < 0 || t.y < 0 || t.x >= s.gridSize || t.y >= s.gridSize);
+    assert.ok(hasOutOfSquare || s.tiles.length !== s.gridSize * s.gridSize, `${id} should be non-square`);
+    for (const t of s.tiles) {
+      assert.ok(t.x >= SEA_MIN && t.x <= SEA_MAX && t.y >= SEA_MIN && t.y <= SEA_MAX, id);
+      assert.equal(isReservedLandmarkCell(s, t.x, t.y), false, `${id} overlaps landmark at ${t.x},${t.y}`);
+      assert.equal(Boolean(t.building && t.decor), false, `${id} building+decor overlap at ${t.x},${t.y}`);
+      assert.equal(Boolean(t.building && t.crop), false, `${id} building+crop overlap at ${t.x},${t.y}`);
+      assert.equal(Boolean(t.decor && t.crop), false, `${id} decor+crop overlap at ${t.x},${t.y}`);
+    }
+    const p = PRESETS[id];
+    assert.equal(s.tiles.filter((t) => t.building && BUILDINGS[t.building.type]).length, (p.farmBuildings || []).length, `${id} farmBuildings mismatch`);
+    assert.equal(s.tiles.filter((t) => t.crop).length, (p.crops || []).length, `${id} crops mismatch`);
+    const loops = traceIslandLoops(s.tiles);
+    assert.equal(loops.outer.length, 1, `${id} should have 1 connected outer loop`);
+    if (id === 'blossom' || id === 'atoll') {
+      assert.ok(loops.holes.length >= 1, `${id} should have an inland sea lagoon hole`);
+    }
   }
 });
 
@@ -251,7 +272,7 @@ test('v3 save fixture migrates to current schema', () => {
   localStorage.clear();
   localStorage.setItem('chill-farm-save-v3', JSON.stringify(v3SaveFixture()));
   const s = loadState();
-  assert.equal(s.v, 8);
+  assert.equal(s.v, 9);
   assert.equal(s.coins, 120);
   assert.equal(s.tiles[15].crop.key, 'carrot');
   assert.ok(s.tiles[15].water > 0);
@@ -287,7 +308,191 @@ test('saveState writes current schema', () => {
   const s = createState();
   s.coins = 456;
   saveState(s);
-  const raw = JSON.parse(localStorage.getItem('chill-farm-save-v8'));
-  assert.equal(raw.v, 8);
+  const raw = JSON.parse(localStorage.getItem('chill-farm-save-v9'));
+  assert.equal(raw.v, 9);
   assert.equal(raw.coins, 456);
+});
+
+test('cell-by-cell extend scales cost, caps at 500, and carve sea reclaims empty cells', () => {
+  const s = createState();
+  s.coins = 50000;
+  assert.equal(landCellCount(s), 100);
+  const firstCost = nextExtendCost(s);
+  assert.equal(firstCost, 12);
+
+  // Reserved cottage headland (-1,-1) and pond cove (10,0) cannot be extended onto.
+  assert.equal(extendLandCell(s, -1, -1).kind, 'none');
+  assert.equal(extendLandCell(s, 10, 0).kind, 'none');
+
+  // Extend into open sea south of (0,9) -> (0,10)
+  const ext1 = extendLandCell(s, 0, 10);
+  assert.equal(ext1.kind, 'extend-cell');
+  assert.equal(ext1.cost, 12);
+  assert.equal(landCellCount(s), 101);
+  assert.ok(tileAt(s, 0, 10));
+  assert.ok(nextExtendCost(s) >= firstCost);
+
+  // Carve occupied starter crop tile (3,3) is rejected, while empty (0,10) succeeds
+  assert.equal(carveSeaCell(s, 3, 3).kind, 'occupied');
+  const carved = carveSeaCell(s, 0, 10);
+  assert.equal(carved.kind, 'carve-cell');
+  assert.equal(tileAt(s, 0, 10), null);
+  assert.equal(landCellCount(s), 100);
+
+  // Fill up to MAX_ISLAND_CELLS (500) in sandbox and verify cap enforcement
+  s.sandbox = true;
+  let step = 0;
+  while (landCellCount(s) < MAX_ISLAND_CELLS && step++ < 600) {
+    let added = false;
+    for (let y = -10; y <= 25 && !added; y++) {
+      for (let x = -10; x <= 25 && !added; x++) {
+        if (extendLandCell(s, x, y).kind === 'extend-cell') added = true;
+      }
+    }
+    if (!added) break;
+  }
+  assert.equal(landCellCount(s), MAX_ISLAND_CELLS);
+  assert.equal(nextExtendCost(s), null);
+  assert.equal(extendLandCell(s, -10, 0).kind, 'max-land');
+});
+
+test('farm buildings place on any land tile with 4-adjacent twin merges and combos', () => {
+  const s = createState();
+  s.sandbox = true;
+  const baseIncome = dailyIncome(s);
+  s.tool = 'build:coop';
+  const r1 = tapTile(s, 5, 2, 90);
+  assert.equal(r1.kind, 'farm-build');
+  assert.equal(tileAt(s, 5, 2).building.type, 'coop');
+  assert.equal(tileAt(s, 5, 2).building.rotation, 90);
+
+  // Twin coop adjacent at (6,2) -> triggers twin merge
+  const r2 = tapTile(s, 6, 2, 0);
+  assert.equal(r2.kind, 'farm-build');
+  assert.equal(r2.merge, 'coop');
+  assert.ok(mergedPairs(s).some((m) => m.kind === 'tile' && m.type === 'coop'));
+
+  // Place barn adjacent at (5,3) -> triggers Barn+Coop combo ('flock')
+  s.tool = 'build:barn';
+  const r3 = tapTile(s, 5, 3, 0);
+  assert.equal(r3.kind, 'farm-build');
+  assert.ok(comboPairs(s).some((c) => c.kind === 'tile' && c.id === 'flock'));
+  assert.ok(dailyIncome(s) > baseIncome);
+
+  // Upgrade, move, and demolish tile-placed farm building
+  assert.equal(upgradeTileBuilding(s, 5, 2).level, 2);
+  assert.equal(moveTileBuilding(s, 5, 2, 7, 2).kind, 'move-tile');
+  assert.equal(tileAt(s, 5, 2).building, null);
+  assert.equal(tileAt(s, 7, 2).building.level, 2);
+  assert.equal(demolishTileBuilding(s, 7, 2).kind, 'demolish');
+  assert.equal(tileAt(s, 7, 2).building, null);
+});
+
+test('non-square island shape persists through v9 save and v4 share round trip', () => {
+  const s = createState();
+  s.sandbox = true;
+  extendLandCell(s, 0, 10);
+  extendLandCell(s, 0, 11);
+  extendLandCell(s, -1, 5);
+  carveSeaCell(s, 9, 9);
+  s.tool = 'build:mill';
+  tapTile(s, 0, 11, 180);
+
+  localStorage.clear();
+  saveState(s);
+  const loaded = loadState();
+  assert.equal(loaded.v, 9);
+  assert.equal(landCellCount(loaded), 102);
+  assert.equal(tileAt(loaded, 9, 9), null);
+  assert.equal(tileAt(loaded, 0, 11).building.type, 'mill');
+  assert.equal(tileAt(loaded, 0, 11).building.rotation, 180);
+
+  const code = encodeShareState(loaded);
+  const shared = createState();
+  assert.equal(decodeShareState(shared, code), true);
+  assert.equal(landCellCount(shared), 102);
+  assert.equal(tileAt(shared, 9, 9), null);
+  assert.equal(tileAt(shared, -1, 5) !== null, true);
+  assert.equal(tileAt(shared, 0, 11).building.type, 'mill');
+});
+
+test('coastline tracer handles 1x1 islet, L-shape, diagonal pinch, and carved inland lagoon hole', () => {
+  const one = traceIslandLoops([{ x: 0, y: 0 }]);
+  assert.equal(one.outer.length, 1);
+  assert.equal(one.holes.length, 0);
+  assert.equal(signedArea(one.outer[0]), 1);
+
+  const lShape = traceIslandLoops([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }]);
+  assert.equal(lShape.outer.length, 1);
+  assert.equal(signedArea(lShape.outer[0]), 3);
+
+  const pinch = traceIslandLoops([{ x: 0, y: 0 }, { x: 1, y: 1 }]);
+  assert.equal(pinch.outer.length, 2);
+  assert.equal(pinch.holes.length, 0);
+
+  const ring = [];
+  for (let y = 0; y < 3; y++) {
+    for (let x = 0; x < 3; x++) {
+      if (x !== 1 || y !== 1) ring.push({ x, y });
+    }
+  }
+  const lagoon = traceIslandLoops(ring);
+  assert.equal(lagoon.outer.length, 1);
+  assert.equal(lagoon.holes.length, 1);
+  assert.ok(signedArea(lagoon.holes[0]) < 0);
+  assert.equal(pointInLoop([1, 1], lagoon.outer[0]), true);
+  const shrunkHole = smoothAndOffsetLoop(lagoon.holes[0], { offset: 0.25 });
+  assert.ok(shrunkHole.length >= 3);
+  assert.ok(Math.abs(signedArea(shrunkHole)) < Math.abs(signedArea(lagoon.holes[0])));
+});
+
+test('interact mode inspects buildings without planting seeds on empty tiles', () => {
+  const s = createState();
+  s.coins = 120;
+  const empty = s.tiles.find((t) => !t.crop && !t.decor && !t.building);
+  s.tool = 'build:coop';
+  const built = s.tiles.find((t) => t !== empty && !t.crop && !t.decor && !t.building);
+  assert.equal(tapTile(s, built.x, built.y).kind, 'farm-build');
+
+  const coinsBefore = s.coins;
+  s.tool = 'interact';
+  const emptyRes = tapTile(s, empty.x, empty.y);
+  assert.equal(emptyRes.kind, 'inspect-tile');
+  assert.equal(empty.crop, null);
+  assert.equal(s.coins, coinsBefore);
+
+  const bRes = tapTile(s, built.x, built.y);
+  assert.equal(bRes.kind, 'inspect-building');
+  assert.equal(bRes.key, 'coop');
+});
+
+test('all buildings (farm tiles, stacked town tiles, and legacy slots) are moveable', () => {
+  const s = createState();
+  s.sandbox = true;
+  const free = s.tiles.filter((t) => !t.crop && !t.decor && !t.building);
+  const t1 = free[0];
+  const t2 = free[1];
+  const t3 = free[2];
+
+  s.tool = 'town:chapel';
+  tapTile(s, t1.x, t1.y, 90);
+  tapTile(s, t1.x, t1.y, 90);
+  assert.equal(t1.building.floors, 2);
+
+  s.tool = `move-tile:${t1.x},${t1.y}`;
+  const mTown = tapTile(s, t2.x, t2.y, 180);
+  assert.equal(mTown.kind, 'move-tile');
+  assert.equal(t1.building, null);
+  assert.equal(t2.building.type, 'chapel');
+  assert.equal(t2.building.floors, 2);
+  assert.equal(t2.building.rotation, 180);
+
+  s.buildings[0] = { type: 'barn', level: 2, rotation: 90 };
+  s.tool = 'move-slot:0';
+  const mSlot = tapTile(s, t3.x, t3.y, 270);
+  assert.equal(mSlot.kind, 'move-tile');
+  assert.equal(s.buildings[0], undefined);
+  assert.equal(t3.building.type, 'barn');
+  assert.equal(t3.building.level, 2);
+  assert.equal(t3.building.rotation, 270);
 });

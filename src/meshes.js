@@ -2424,7 +2424,7 @@ export function makeVillagerMesh(tunicColor, opts = {}) {
   }
 
   const hitbox = new THREE.Mesh(
-    new THREE.SphereGeometry(0.22, 6, 5),
+    new THREE.SphereGeometry(0.30, 6, 5),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
   hitbox.position.y = 0.18;
@@ -2806,7 +2806,7 @@ export function makeAnimalMesh(species) {
 
   // Invisible generous raycast sphere so clicking small animals feels crisp
   const hitbox = new THREE.Mesh(
-    new THREE.SphereGeometry(species === 'cow' || species === 'deer' || species === 'horse' || species === 'alpaca' ? 0.34 : 0.25, 6, 5),
+    new THREE.SphereGeometry(species === 'cow' || species === 'deer' || species === 'horse' || species === 'alpaca' ? 0.34 : 0.28, 6, 5),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
   hitbox.position.y = 0.16;
