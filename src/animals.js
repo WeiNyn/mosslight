@@ -66,6 +66,19 @@ function poseVillager(v, mode, now, dtSec) {
   if (p.torso) p.torso.rotation.x = moving ? 0.06 : 0;
 }
 
+function emoteIconFor(kind) {
+  if (!kind) return null;
+  const key = String(kind);
+  if (key === 'bakery') return '🍞';
+  if (key === 'cafe') return '☕';
+  if (key === 'fountain' || key === 'well_decor') return '◎';
+  if (key === 'flowerbed' || key === 'greenhouse') return '✿';
+  if (key === 'harbor' || key === 'port' || key === 'boathouse') return '⚓';
+  if (key === 'church' || key === 'chapel' || key === 'belltower') return '🔔';
+  if (key === 'playground' || key === 'gazebo' || key === 'campfire') return '♪';
+  return null;
+}
+
 export function initLivingWorld({
   worldGroup,
   pondCenter,
@@ -98,6 +111,8 @@ export function initLivingWorld({
     'tree', 'pine', 'palm', 'hedge', 'boulder', 'campfire', 'well_decor',
     'statue', 'gazebo', 'fence_wood', 'haystack', 'signpost',
   ]);
+
+  const FRIENDLY_PETS = new Set(['dog', 'cat', 'cow', 'sheep', 'pig', 'horse', 'alpaca', 'goat']);
 
   function isCottageHeadland(gx, gy) {
     return gx >= -2 && gx <= -1 && gy >= -2 && gy <= -1;
@@ -182,6 +197,49 @@ export function initLivingWorld({
       if (best) return { x: best.x, y: best.y };
     }
     return null;
+  }
+
+  function adjacentWalkable(state, gx, gy) {
+    const n = gridOf(state);
+    if (walkableCell(state, gx, gy)) return cellWorld(gx, gy, n);
+    const around = [
+      [0, -1], [1, 0], [0, 1], [-1, 0],
+      [-1, -1], [1, -1], [1, 1], [-1, 1],
+    ];
+    for (const [dx, dy] of around) {
+      if (walkableCell(state, gx + dx, gy + dy)) return cellWorld(gx + dx, gy + dy, n);
+    }
+    return null;
+  }
+
+  function snapActorToWalkableLand(actor, state, preferredPos, meadowSpots) {
+    if (!actor || actor.dragging || !meadowSpots.length) return false;
+    const n = gridOf(state);
+    const half = (n - 1) * 0.5;
+    const gx = Math.round(actor.x + half);
+    const gy = Math.round(actor.z + half);
+    const stranded = waterAt(state, actor.x, actor.z) || isCottageHeadland(gx, gy);
+    if (actor.placedOnLand && !stranded) return false;
+    let best = null;
+    let bestD = Infinity;
+    for (const spot of meadowSpots) {
+      const d = (spot.x - preferredPos.x) ** 2 + (spot.z - preferredPos.z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = spot;
+      }
+    }
+    if (!best) return false;
+    actor.x = best.x;
+    actor.z = best.z;
+    actor.tx = actor.x;
+    actor.tz = actor.z;
+    actor.y = surfaceY(state, actor.x, actor.z);
+    actor.nav = null;
+    actor.wait = 0.3;
+    actor.placedOnLand = true;
+    actor.group.position.set(actor.x, actor.y, actor.z);
+    return true;
   }
 
   function canTraverse(state, from, to, n) {
@@ -677,8 +735,8 @@ export function initLivingWorld({
     bounds.fencePerches = [...next.fencePerches];
     bounds.slotVisuals = next.slotVisuals;
     pastureSpots = makePastureSpots(bounds.gridSize);
-    animalRegistry.forEach((a) => { a.nav = null; });
-    villagerRegistry.forEach((v) => { v.nav = null; });
+    animalRegistry.forEach((a) => { a.nav = null; a.placedOnLand = false; });
+    villagerRegistry.forEach((v) => { v.nav = null; v.placedOnLand = false; });
     lastNavSigAt = -Infinity;
     cottageHome = gridToWorld(-1.2, -1.1, 2.5, bounds.gridSize);
 
@@ -819,6 +877,7 @@ export function initLivingWorld({
         actor.nav = null;
         actor.wait = 2.4;
         actor.hopUntil = now + 700;
+        actor.placedOnLand = true;
         actor.group.position.set(actor.x, actor.y, actor.z);
       }
       spawnFx('puff', actor.group.position, { color: '#ecd07a' });
@@ -914,6 +973,15 @@ export function initLivingWorld({
         a.tx = next.x;
         a.tz = next.z;
       }
+    } else if (navState === 'blocked' && dtSec > 0) {
+      a.wait -= dtSec;
+      if (a.wait <= 0) {
+        a.nav = null;
+        a.wait = 1.8 + Math.random() * 2.6;
+        const next = pickTarget();
+        a.tx = next.x;
+        a.tz = next.z;
+      }
     }
 
     if (now < a.hopUntil) {
@@ -942,16 +1010,21 @@ export function initLivingWorld({
     const effSpeed = state.speed === 0 ? 0 : state.speed === 2 ? 2 : 1;
     const dtSec = rawDtSec * effSpeed;
     const N = gridOf(state);
+    const half = (N - 1) * 0.5;
     if (now - lastNavSigAt > 250) {
       navSig = navSignature(state);
       lastNavSigAt = now;
     }
 
     const bList = Object.entries(state.buildings || {});
-    const hasBarn = bList.some(([, b]) => b && b.type === 'barn');
-    const barnMaxLvl = bList.filter(([, b]) => b && b.type === 'barn').reduce((m, [, b]) => Math.max(m, b.level || 1), 0);
-    const dairyCount = bList.filter(([, b]) => b && b.type === 'dairy').length;
-    const dairyLvls = bList.filter(([, b]) => b && b.type === 'dairy').reduce((s, [, b]) => s + (b.level || 1), 0);
+    const everyBuilding = [
+      ...Object.values(state.buildings || {}).filter(Boolean),
+      ...(state.tiles || []).map((tile) => tile.building).filter(Boolean),
+    ];
+    const hasBarn = everyBuilding.some((b) => b.type === 'barn');
+    const barnMaxLvl = everyBuilding.filter((b) => b.type === 'barn').reduce((m, b) => Math.max(m, b.level || 1), 0);
+    const dairyCount = everyBuilding.filter((b) => b.type === 'dairy').length;
+    const dairyLvls = everyBuilding.filter((b) => b.type === 'dairy').reduce((s, b) => s + (b.level || 1), 0);
     const hasSeedStore = hasTownBuilding(state, 'seedstore');
     const seedStoreLvl = maxTownBuildingLevel(state, 'seedstore');
     const hasFeeder = hasTownBuilding(state, 'feeder');
@@ -1027,7 +1100,12 @@ export function initLivingWorld({
     const playgroundSpots = [];
     const highSpots = [];
     const socialSpots = [];
+    const buildingSpots = [];
+    const scenicSpots = [];
     const brookSpots = [];
+    const cropRipe = [];
+    const cropDry = [];
+    const cropPlanted = [];
 
     const meadowSpots = [];
     for (const tile of state.tiles) {
@@ -1035,27 +1113,54 @@ export function initLivingWorld({
       const gy = tile.y;
       const wp = gridToWorld(gx, gy, 0, N);
       const h = tileElev(state, gx, gy);
+      const openLand = !tile.building && tile.decor !== 'brook' && walkableCell(state, gx, gy);
       if (h >= 2 && !tile.building && !tile.crop) highSpots.push(wp);
-      if (!tile.building && !tile.crop && (!tile.decor || !BLOCK_DECOR.has(tile.decor)) && tile.decor !== 'brook') {
-        meadowSpots.push(wp);
-      }
+      if (openLand) meadowSpots.push(wp);
       if (tile.decor === 'bench' || tile.decor === 'picnic') {
-        benches.push(wp);
+        const spot = adjacentWalkable(state, gx, gy) || { x: wp.x, z: wp.z };
+        benches.push({ x: spot.x, z: spot.z, lookAt: wp, kind: tile.decor });
       }
-      if (tile.decor === 'campfire' || tile.decor === 'picnic' || tile.building?.type === 'fountain' || tile.building?.type === 'cafe') {
-        socialSpots.push(wp);
+      if (tile.decor === 'campfire' || tile.decor === 'picnic' || tile.decor === 'gazebo'
+        || tile.decor === 'well_decor' || tile.decor === 'statue'
+        || tile.building?.type === 'fountain' || tile.building?.type === 'cafe') {
+        const spot = adjacentWalkable(state, gx, gy);
+        if (spot) {
+          socialSpots.push({ x: spot.x, z: spot.z, lookAt: wp, kind: tile.decor || tile.building.type });
+        }
       }
       if (tile.decor === 'brook' || tile.decor === 'bridge') brookSpots.push(wp);
+      if (tile.crop) {
+        const spot = { x: wp.x, z: wp.z, lookAt: wp, kind: tile.crop.growth >= 1 ? 'ripe' : tile.water < 0.35 ? 'dry' : 'planted' };
+        if (spot.kind === 'ripe') cropRipe.push(spot);
+        else if (spot.kind === 'dry') cropDry.push(spot);
+        else cropPlanted.push(spot);
+      }
+      if (tile.building) {
+        const spot = adjacentWalkable(state, gx, gy);
+        if (spot) buildingSpots.push({ x: spot.x, z: spot.z, lookAt: wp, kind: tile.building.type });
+      }
+      if (tile.decor === 'flowerbed' || tile.decor === 'tree' || tile.decor === 'pine' || tile.decor === 'palm'
+        || tile.decor === 'lantern' || tile.decor === 'brook' || tile.decor === 'bridge'
+        || tile.decor === 'haystack' || tile.decor === 'signpost') {
+        const spot = adjacentWalkable(state, gx, gy);
+        if (spot) scenicSpots.push({ x: spot.x, z: spot.z, lookAt: wp, kind: tile.decor });
+      }
       if (
         tile.decor === 'path' || tile.decor === 'road_cobble' || tile.decor === 'road_dirt'
         || tile.decor === 'road_boardwalk' || tile.decor === 'road_brick' || tile.decor === 'bridge'
-        || (tile.building && ['fountain', 'cafe', 'stall', 'inn', 'shop', 'townhall', 'church'].includes(tile.building.type))
       ) {
-        townLanes.push(wp);
+        if (walkableCell(state, gx, gy)) townLanes.push({ x: wp.x, z: wp.z, lookAt: wp, kind: tile.decor });
+      } else if (tile.building && ['fountain', 'cafe', 'stall', 'inn', 'shop', 'townhall', 'church'].includes(tile.building.type)) {
+        const spot = adjacentWalkable(state, gx, gy);
+        if (spot) townLanes.push({ x: spot.x, z: spot.z, lookAt: wp, kind: tile.building.type });
       }
       if (tile.building?.type === 'feeder') feederSpots.push(wp);
-      if (tile.building?.type === 'playground') playgroundSpots.push(wp);
+      if (tile.building?.type === 'playground') {
+        const spot = adjacentWalkable(state, gx, gy) || { x: wp.x, z: wp.z };
+        playgroundSpots.push({ x: spot.x, z: spot.z, lookAt: wp, kind: 'playground' });
+      }
     }
+    const cropSpots = cropRipe.concat(cropDry, cropPlanted);
 
     const pickPastureOrFeeder = (spread = 0.7) => {
       if (feederSpots.length && Math.random() < 0.4) {
@@ -1071,6 +1176,9 @@ export function initLivingWorld({
       return { x: wp.x + (Math.random() - 0.5) * spread, z: wp.z + (Math.random() - 0.5) * spread };
     };
 
+    snapActorToWalkableLand(dog, state, cottageHome, meadowSpots);
+    snapActorToWalkableLand(cat, state, cottageHome, meadowSpots);
+
     updateRoamer(dog, state, now, dtSec, () => {
       const f = villagers.find((v) => v.role === 'farmer' && v.group.visible) || villagers[0];
       return { x: f.x + (Math.random() - 0.5) * 1.1, z: f.z + (Math.random() - 0.5) * 1.1 };
@@ -1081,7 +1189,8 @@ export function initLivingWorld({
         const b = benches[Math.floor(Math.random() * benches.length)];
         return { x: b.x + (Math.random() - 0.5) * 0.35, z: b.z + 0.16 };
       }
-      return { x: cottageHome.x + (Math.random() - 0.5) * 1.6, z: cottageHome.z + (Math.random() - 0.5) * 1.4 };
+      const f = villagers.find((v) => v.role === 'gardener' && v.group.visible) || villagers[0];
+      return { x: f.x + (Math.random() - 0.5) * 1.4, z: f.z + (Math.random() - 0.5) * 1.2 };
     });
 
     for (const c of cows) updateRoamer(c, state, now, dtSec, () => pickPastureOrFeeder(0.8));
@@ -1135,14 +1244,98 @@ export function initLivingWorld({
     updateRoamer(fox, state, now, dtSec, () => pickPastureOrFeeder(0.6));
 
     /* ------------------------------------------- villagers & automation AI */
-    const barnSlot = bList.find(([, b]) => b && b.type === 'barn');
-    const barnTile = state.tiles.find((ti) => ti.building?.type === 'barn');
     const dockPos = gridToWorld(N - 0.5, -0.5, 0, N);
     const isSunset = t >= 0.7 && t <= 0.86;
     const isEvening = t >= 0.68 && t <= 0.92;
 
     const autoCycleSec = seedStoreLvl >= 3 ? 3 : seedStoreLvl === 2 ? 5 : 8;
     const storedSeeds = totalStoredSeeds(state);
+
+    const petSpots = [];
+    for (const [, animal] of animalRegistry.entries()) {
+      if (!animal.group.visible || !FRIENDLY_PETS.has(animal.species)) continue;
+      if (blockedAt(state, animal.x, animal.z)) continue;
+      const spot = adjacentWalkable(state, Math.round(animal.x + half), Math.round(animal.z + half));
+      if (!spot) continue;
+      petSpots.push({ x: spot.x, z: spot.z, lookAt: animal.group.position, kind: animal.species, animal });
+    }
+
+    const closestSpot = (spots, target) => {
+      let best = null;
+      let bestD = Infinity;
+      for (const spot of spots) {
+        const d = (spot.x - target.x) ** 2 + (spot.z - target.z) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = spot;
+        }
+      }
+      return best;
+    };
+
+    const pickVillagerActivity = (v) => {
+      const pickFresh = (spots, spread) => {
+        const far = spots.filter((spot) => Math.hypot(spot.x - v.x, spot.z - v.z) > 0.6);
+        const pool = far.length ? far : spots;
+        const p = pool[Math.floor(Math.random() * pool.length)];
+        return { x: p.x + (Math.random() - 0.5) * spread, z: p.z + (Math.random() - 0.5) * spread, spot: p };
+      };
+      const groups = [];
+      const offer = (spots, weight) => { if (spots.length) groups.push({ spots, weight }); };
+      if (v.role === 'child') offer(playgroundSpots, 3);
+      if (isEvening) offer(socialSpots, 3);
+      offer(benches, 2);
+      offer(townLanes, 2);
+      const ripeCrops = cropSpots.filter((c) => c.kind === 'ripe');
+      offer(ripeCrops.length ? ripeCrops : cropSpots, v.role === 'farmer' || v.role === 'farmhand' ? 3 : 1);
+      offer(buildingSpots, 2);
+      offer(scenicSpots, 2);
+      offer(petSpots, 1);
+      offer(meadowSpots, 3);
+
+      v.seated = false;
+      v.fishing = false;
+      if (v.rodMesh) v.rodMesh.visible = false;
+      v.lookAt = null;
+      v.emoteKind = null;
+      v.emoteAnimal = null;
+      v.wait = 1.4 + Math.random() * 1.8;
+
+      let choice = null;
+      if (groups.length) {
+        const total = groups.reduce((sum, g) => sum + g.weight, 0);
+        let roll = Math.random() * total;
+        for (const g of groups) {
+          roll -= g.weight;
+          if (roll <= 0) {
+            choice = pickFresh(g.spots, g.spots === meadowSpots ? 0.9 : 0.4);
+            break;
+          }
+        }
+        if (!choice) choice = pickFresh(groups[groups.length - 1].spots, 0.4);
+      }
+      if (!choice) {
+        const n = gridOf(state);
+        const fallback = nearestWalkable(state, Math.random() * n, Math.random() * n);
+        if (fallback) {
+          const fp = cellWorld(fallback.x, fallback.y, n);
+          choice = { x: fp.x, z: fp.z, spot: null };
+        }
+      }
+      if (!choice) {
+        v.tx = v.x;
+        v.tz = v.z;
+        return null;
+      }
+      v.tx = choice.x;
+      v.tz = choice.z;
+      if (choice.spot) {
+        v.lookAt = choice.spot.lookAt || null;
+        v.emoteKind = choice.spot.kind || null;
+        v.emoteAnimal = choice.spot.animal || null;
+      }
+      return choice;
+    };
 
     // Event-driven Firefighter
     const fireActive = evObj && evObj.type === 'fire';
@@ -1187,40 +1380,86 @@ export function initLivingWorld({
 
     const allActiveVillagers = [...villagers, firefighter, bride, groom];
 
-    for (const v of allActiveVillagers) {
-      if (v.role === 'townsfolk' || v.role === 'child') {
-        const unlockedByType = Array.isArray(v.unlockTypes) && v.unlockTypes.some((ut) => hasTownBuilding(state, ut) || hasBuilding(state, ut));
-        v.group.visible = totalB >= (v.minBuildings || 99) || unlockedByType;
-      } else if (v.role === 'farmer') {
-        v.group.visible = hasBarn || hasSeedStore;
-      } else if (v.role === 'farmhand') {
-        v.group.visible = hasSeedStore || barnMaxLvl >= 2;
+    const anchorFor = (v) => {
+      if (v.role === 'gardener') return cottageHome;
+      const wanted = v.role === 'farmer' || v.role === 'farmhand'
+        ? ['barn', 'seedstore']
+        : v.role === 'child'
+          ? ['playground']
+          : [...(Array.isArray(v.unlockTypes) ? v.unlockTypes : []), 'townhall'];
+      for (const type of wanted) {
+        const ti = state.tiles.find((tile) => tile.building?.type === type);
+        if (ti) return gridToWorld(ti.x, ti.y, 0, N);
       }
-      if (!v.group.visible) continue;
+      return gridToWorld(half, half, 0, N);
+    };
+
+    for (const v of allActiveVillagers) {
+      let isActive;
+      if (v.role === 'gardener') {
+        isActive = true;
+      } else if (v.role === 'townsfolk' || v.role === 'child') {
+        const unlockedByType = Array.isArray(v.unlockTypes) && v.unlockTypes.some((ut) => hasTownBuilding(state, ut) || hasBuilding(state, ut));
+        isActive = totalB >= (v.minBuildings || 99) || unlockedByType;
+      } else if (v.role === 'farmer') {
+        isActive = hasBarn || hasSeedStore;
+      } else if (v.role === 'farmhand') {
+        isActive = hasSeedStore || barnMaxLvl >= 2;
+      } else if (v.role === 'firefighter') {
+        isActive = Boolean(fireActive && hasTownBuilding(state, 'firehouse'));
+      } else if (v.role === 'wedding') {
+        isActive = Boolean(weddingActive);
+      } else {
+        isActive = false;
+      }
+      if (!isActive) {
+        v.group.visible = false;
+        v.doorVisit = null;
+        continue;
+      }
+
+      if (v.doorVisit?.phase === 'inside') {
+        if (now < v.doorVisit.until) {
+          v.group.visible = false;
+          continue;
+        }
+        const d = v.doorVisit.door;
+        const inside = nearestWalkable(state, v.x + half, v.z + half)
+          || nearestWalkable(state, d.pos.x + half, d.pos.z + half);
+        if (inside) {
+          const ip = cellWorld(inside.x, inside.y, N);
+          v.x = ip.x;
+          v.z = ip.z;
+        }
+        v.y = surfaceY(state, v.x, v.z);
+        v.group.position.set(v.x, v.y, v.z);
+        v.nav = null;
+        v.wait = 0.2;
+        const exit = nearestWalkable(state, v.x + half, v.z + half)
+          || nearestWalkable(state, d.pos.x + half, d.pos.z + half);
+        if (exit) {
+          const ep = cellWorld(exit.x, exit.y, N);
+          v.tx = ep.x;
+          v.tz = ep.z;
+        } else {
+          v.tx = v.x;
+          v.tz = v.z;
+        }
+        v.doorCooldown = now + 24000;
+        v.doorVisit = null;
+        openDoor(d, now);
+      }
+      v.group.visible = true;
+
       if (v.dragging) {
         poseVillager(v, 'chat', now, Math.max(dtSec, 0.016));
         continue;
       }
 
-      if (v.doorVisit?.phase === 'inside') {
-        v.group.visible = false;
-        if (now < v.doorVisit.until) continue;
-        const d = v.doorVisit.door;
-        const dirX = v.x - d.pos.x;
-        const dirZ = v.z - d.pos.z;
-        const len = Math.hypot(dirX, dirZ) || 1;
-        v.x = d.pos.x + (dirX / len) * 0.45;
-        v.z = d.pos.z + (dirZ / len) * 0.45;
-        v.y = surfaceY(state, v.x, v.z);
-        v.group.position.set(v.x, v.y, v.z);
-        v.group.visible = true;
-        v.nav = null;
-        v.wait = 0.2;
-        v.tx = v.x + (Math.random() - 0.5) * 1.4;
-        v.tz = v.z + (Math.random() - 0.5) * 1.4;
-        v.doorCooldown = now + 24000;
-        v.doorVisit = null;
-        openDoor(d, now);
+      if (v.role !== 'firefighter' && v.role !== 'wedding') {
+        const stranded = !v.placedOnLand || waterAt(state, v.x, v.z)
+          || isCottageHeadland(Math.round(v.x + half), Math.round(v.z + half));
+        if (stranded) snapActorToWalkableLand(v, state, anchorFor(v), meadowSpots);
       }
 
       if (v.lanternMesh) v.lanternMesh.visible = night > 0.45;
@@ -1285,6 +1524,22 @@ export function initLivingWorld({
 
       const navState = walkActor(v, state, v.tx, v.tz, now, dtSec, v.speed);
       if (navState === 'moving') {
+        v.blockedCount = 0;
+        if (v.lastProgressX === undefined) {
+          v.lastProgressX = v.x;
+          v.lastProgressZ = v.z;
+          v.stuckTime = 0;
+        }
+        v.stuckTime = (v.stuckTime || 0) + dtSec;
+        if (v.stuckTime >= 4.0) {
+          if (Math.hypot(v.x - v.lastProgressX, v.z - v.lastProgressZ) < 0.05) {
+            v.nav = null;
+            pickVillagerActivity(v);
+          }
+          v.lastProgressX = v.x;
+          v.lastProgressZ = v.z;
+          v.stuckTime = 0;
+        }
         v.seated = false;
         v.fishing = false;
         if (v.rodMesh) v.rodMesh.visible = false;
@@ -1296,6 +1551,9 @@ export function initLivingWorld({
         poseVillager(v, 'walk', now, dtSec);
       } else if (navState === 'arrived') {
         // Arrived at target!
+        v.stuckTime = 0;
+        v.lastProgressX = v.x;
+        v.lastProgressZ = v.z;
         if (v.role === 'firefighter' && fireActive && onFireExtinguished) {
           spawnFx('ring', v.group.position);
           onFireExtinguished();
@@ -1315,6 +1573,15 @@ export function initLivingWorld({
         v.group.position.set(v.x, v.y + hop, v.z);
         poseVillager(v, v.seated ? 'sit' : v.fishing ? 'fish' : v.carryingSeeds ? 'carry' : 'idle', now, dtSec);
         if (v.seated) v.group.rotation.y = 0;
+        else if (v.lookAt) v.group.rotation.y = Math.atan2(v.lookAt.x - v.x, v.lookAt.z - v.z);
+        if ((v.emoteKind || v.emoteAnimal) && effSpeed > 0 && now > (v.emoteCooldown || 0) && Math.random() < dtSec * 1.2) {
+          const icon = v.emoteAnimal ? '♥' : emoteIconFor(v.emoteKind);
+          if (icon) {
+            if (v.emoteAnimal) v.emoteAnimal.hopUntil = now + 800;
+            spawnFx('text', v.group.position, { text: icon });
+            v.emoteCooldown = now + 14000;
+          }
+        }
         if (v.doorVisit?.phase === 'enter') {
           v.doorVisit.phase = 'inside';
           v.doorVisit.until = now + 4200 + Math.random() * 5200;
@@ -1341,76 +1608,52 @@ export function initLivingWorld({
         if (dtSec > 0 && v.role !== 'firefighter' && v.role !== 'wedding') {
           v.wait -= dtSec;
           if (v.wait <= 0) {
-            v.wait = 2.0 + Math.random() * 1.8;
+            v.wait = 1.4 + Math.random() * 1.8;
             v.seated = false;
             v.fishing = false;
 
-            if (v.role === 'child' && playgroundSpots.length && Math.random() < 0.65) {
-              const pg = playgroundSpots[Math.floor(Math.random() * playgroundSpots.length)];
-              v.tx = pg.x + (Math.random() - 0.5) * 0.55;
-              v.tz = pg.z + (Math.random() - 0.5) * 0.55;
-              continue;
-            }
-            if (isEvening && socialSpots.length && Math.random() < 0.45) {
-              const sp = socialSpots[Math.floor(Math.random() * socialSpots.length)];
-              v.tx = sp.x + (Math.random() - 0.5) * 0.6;
-              v.tz = sp.z + (Math.random() - 0.5) * 0.6;
-              continue;
-            }
             if (v.role === 'gardener' && isSunset && !rainy && Math.random() < 0.45) {
-              v.tx = dockPos.x;
-              v.tz = dockPos.z;
-              v.fishing = true;
-              continue;
+              const dockSpot = closestSpot(meadowSpots, dockPos);
+              if (dockSpot) {
+                v.tx = dockSpot.x;
+                v.tz = dockSpot.z;
+                v.lookAt = dockPos;
+                v.emoteKind = null;
+                v.emoteAnimal = null;
+                v.fishing = true;
+                continue;
+              }
             }
             if (benches.length && Math.random() < 0.26) {
               const b = benches[Math.floor(Math.random() * benches.length)];
               v.tx = b.x;
               v.tz = b.z + 0.04;
               v.seated = true;
+              v.lookAt = b.lookAt || null;
+              v.emoteKind = b.kind || null;
+              v.emoteAnimal = null;
               continue;
             }
-            if ((v.role === 'townsfolk' || v.role === 'child') && townLanes.length) {
-              const pt = townLanes[Math.floor(Math.random() * townLanes.length)];
-              v.tx = pt.x + (Math.random() - 0.5) * 0.28;
-              v.tz = pt.z + (Math.random() - 0.5) * 0.28;
-              continue;
-            }
-            const ripe = [];
-            const dry = [];
-            const planted = [];
-            for (const tile of state.tiles) {
-              if (!tile.crop) continue;
-              if (tile.crop.growth >= 1) ripe.push([tile.x, tile.y]);
-              else if (tile.water < 0.35) dry.push([tile.x, tile.y]);
-              else planted.push([tile.x, tile.y]);
-            }
-            const pool = ripe.length ? ripe : dry.length ? dry : planted;
-            if (pool.length && Math.random() < 0.82) {
-              const [gx, gy] = pool[Math.floor(Math.random() * pool.length)];
-              const wp = gridToWorld(gx, gy, 0, N);
-              v.tx = wp.x + (Math.random() - 0.5) * 0.35;
-              v.tz = wp.z + (Math.random() - 0.5) * 0.35;
-            } else if (v.role === 'farmer' && barnTile) {
-              const sp = gridToWorld(barnTile.x, barnTile.y, 0, N);
-              v.tx = sp.x + (Math.random() - 0.5) * 0.6;
-              v.tz = sp.z + (Math.random() - 0.5) * 0.6;
-            } else if (v.role === 'farmer' && barnSlot && bounds.slotVisuals[Number(barnSlot[0])]) {
-              const sp = bounds.slotVisuals[Number(barnSlot[0])].pos;
-              v.tx = sp.x + (Math.random() - 0.5) * 0.6;
-              v.tz = sp.z + (Math.random() - 0.5) * 0.6;
-            } else if (townLanes.length && Math.random() < 0.5) {
-              const pt = townLanes[Math.floor(Math.random() * townLanes.length)];
-              v.tx = pt.x;
-              v.tz = pt.z;
-            } else {
-              v.tx = cottageHome.x + (Math.random() - 0.5) * 0.8;
-              v.tz = cottageHome.z + (Math.random() - 0.5) * 0.8;
-            }
+            pickVillagerActivity(v);
           }
         }
       } else if (navState === 'blocked') {
-        v.wait = 0.2;
+        v.blockedCount = (v.blockedCount || 0) + 1;
+        if (v.doorVisit?.phase === 'enter') v.doorVisit = null;
+        if (v.pendingTask && v.blockedCount >= 2) {
+          v.pendingTask = null;
+          v.carryingSeeds = false;
+        }
+        if (now - (v.lastRepickAt || 0) > 250) {
+          v.lastRepickAt = now;
+          v.nav = null;
+          pickVillagerActivity(v);
+        }
+        v.wait = 0.25;
+        const blockedY = surfaceY(state, v.x, v.z);
+        v.y = dtSec > 0 ? lerpExp(v.y, blockedY, 12, dtSec) : blockedY;
+        v.group.position.set(v.x, v.y, v.z);
+        poseVillager(v, 'idle', now, dtSec);
       }
     }
 

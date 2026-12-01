@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { CROPS, STEP_H, tileHeight } from './content.js';
 import { rng32 } from './sketch.js';
-import { makeAwning, makeCurvedAwning, makeGableRoof, makeLantern, makeVine, makeWindow } from './details.js';
+import { makeGableRoof, makeLantern, makeVine, makeWindow } from './details.js';
 import { PATTERN_TEX } from './patterns.js';
 
 export const HALF = 4.5;
@@ -1889,28 +1889,20 @@ export function makeBuilding3D(type, slotId, level, isMerged, winMat, ghost = fa
     group.add(star);
   }
   if (!ghost && isMerged) {
-    const canopy = makeAwning(0.62, 0.22, baseMat('#c9795d'), baseMat('#f6ecdc'));
-    canopy.position.set(0, 0.66, 0.4);
-    group.add(canopy);
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.04), baseMat('#e7bc63'));
-    banner.position.set(0, 0.56, 0.43);
-    addInk(banner, { soft: true });
-    group.add(banner);
-    for (const x of [-0.24, 0.24]) {
+    for (const x of [-0.38, 0.38]) {
       const lantern = makeLantern(baseMat('#e7bc63'));
-      lantern.position.set(x, 0.38, 0.43);
+      lantern.position.set(x, 0.04, 0.42);
       group.add(lantern);
     }
+    const medallion = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.58, 0.05, 10), baseMat('#e7bc63'));
+    medallion.position.y = 0.035;
+    addInk(medallion, { soft: true });
+    group.add(medallion);
   }
 
-  if (!ghost && ['bakery', 'dairy', 'coop', 'belltower'].includes(type)) {
-    const awning = makeCurvedAwning(0.42, 0.13, baseMat('#a85845'), baseMat('#f6ecdc'));
-    awning.position.set(type === 'bakery' || type === 'dairy' ? -0.18 : 0, 0.42, 0.43);
-    group.add(awning);
-  }
-  if (!ghost && ['bakery', 'dairy', 'greenhouse', 'boathouse'].includes(type)) {
+  if (!ghost && ['bakery', 'dairy', 'greenhouse'].includes(type)) {
     const vine = makeVine(0.42, baseMat('#6f9658'), baseMat('#6e553e'));
-    vine.position.set(0.3, 0.08, 0.37);
+    vine.position.set(0.3, 0.08, type === 'greenhouse' ? 0.375 : 0.345);
     group.add(vine);
   }
 
@@ -2069,6 +2061,12 @@ export function makeComboProp3D(id) {
     stall.castShadow = true;
     addInk(stall, { soft: true });
     g.add(stall);
+    for (const px of [-0.19, 0.19]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.42, 0.035), toonMat('#8c6844'));
+      post.position.set(px, 0.21, -0.08);
+      addInk(post, { soft: true });
+      g.add(post);
+    }
     const canopy = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.28), toonMat('#e6be53'));
     canopy.position.set(0, 0.42, 0);
     canopy.rotation.x = 0.18;

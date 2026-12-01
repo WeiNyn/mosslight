@@ -289,6 +289,29 @@ try {
   runAgent(['wait', '500']);
   console.log('✓ adjacent landmark auto-expand render');
 
+  const clusterRotate = evalExpr(`(() => {
+    const d = window.mosslightDebug;
+    const s = d.state;
+    for (const tile of s.tiles) {
+      if (tile.building?.type !== 'church') continue;
+      const cluster = d.joinedClusterForTile(s, tile.x, tile.y);
+      if (!cluster || cluster.cells.length < 2) continue;
+      const before = cluster.cells.map((cell) => d.tileAt(s, cell.x, cell.y).building.rotation || 0);
+      const res = d.rotateBuilding(s, { kind: 'tile', x: tile.x, y: tile.y });
+      const after = cluster.cells.map((cell) => d.tileAt(s, cell.x, cell.y).building.rotation);
+      return { before, after, rotation: res.rotation, cluster: res.cluster, cells: res.cells };
+    }
+    return null;
+  })()`);
+  assert.ok(clusterRotate, 'no expanded church cluster found');
+  assert.equal(clusterRotate.cluster, 'landmark');
+  assert.equal(clusterRotate.cells, 2);
+  assert.equal(clusterRotate.rotation, 180);
+  assert.deepEqual(clusterRotate.before, [0, 0]);
+  assert.deepEqual(clusterRotate.after, [180, 180]);
+  runAgent(['wait', '500']);
+  console.log('✓ expanded landmark rotates as one block');
+
   const scriptRun = evalExpr(`(() => {
     const d = window.mosslightDebug;
     d.state.sandbox = true;
@@ -412,6 +435,28 @@ try {
   assert.equal(interactCheck.droppedPlaced, true);
   assert.equal(interactCheck.movedClose, true);
   console.log('✓ interact mode edits buildings and drags animals/villagers');
+
+  const islandStart = evalExpr(`(() => {
+    const d = window.mosslightDebug;
+    d.applyPreset(d.state, 'homestead');
+    d.state.speed = 1;
+    return true;
+  })()`);
+  assert.equal(islandStart, true);
+  runAgent(['wait', '700']);
+  const villagersBefore = evalExpr(`window.mosslightDebug.listVisibleActors().villagers.map((v) => ({ id: v.id, x: v.x, z: v.z }))`);
+  runAgent(['wait', '1800']);
+  const islandEnd = evalExpr(`window.mosslightDebug.listVisibleActors().villagers.map((v) => ({ id: v.id, x: v.x, z: v.z }))`);
+  assert.ok(villagersBefore.length > 0, 'no villagers visible on a fresh island');
+  assert.ok(islandEnd.length > 0, 'all villagers vanished after settling');
+  let bestMove = 0;
+  for (const end of islandEnd) {
+    const startV = villagersBefore.find((v) => v.id === end.id);
+    if (!startV) continue;
+    bestMove = Math.max(bestMove, Math.hypot(end.x - startV.x, end.z - startV.z));
+  }
+  assert.ok(bestMove > 0.15, `villagers did not move (max ${bestMove.toFixed(3)})`);
+  console.log(`✓ villagers stay active and move (${bestMove.toFixed(2)} units in 1.8s)`);
 
   runAgent(['set', 'viewport', '320', '640']);
   runAgent(['wait', '500']);

@@ -23,6 +23,7 @@ import {
   repairTarget, resetFarm, restoreSnapshot,
   saveState, seasonOf, settlementTier, snapshotState, stackTileBuilding, tapSlot, tapTile,
   tileAt, tileElev, timeOfDay, totalStoredSeeds, townContext, triggerDynamicEvent, rotateBuilding,
+  joinedClusterForTile,
   upgradeBuilding, upgradeTileBuilding, weatherOf,
 } from './game.js';
 
@@ -1643,11 +1644,19 @@ el.insprotate.addEventListener('click', () => {
   const pos = inspected.kind === 'slot'
     ? world.worldPosOfSlot(inspected.slot)
     : world.worldPosOfTile(inspected.x, inspected.y);
-  if (inspected.kind === 'slot') world.pulseSlot(inspected.slot);
-  else world.pulseTile(inspected.x, inspected.y, 'plant');
+  if (inspected.kind === 'slot') {
+    world.pulseSlot(inspected.slot);
+  } else {
+    const cluster = joinedClusterForTile(state, inspected.x, inspected.y);
+    if (cluster) {
+      for (const c of cluster.cells) world.pulseTile(c.x, c.y, 'plant');
+    } else {
+      world.pulseTile(inspected.x, inspected.y, 'plant');
+    }
+  }
   world.spawnFx('ring', pos);
   world.spawnFx('text', pos, { text: `↻ ${res.rotation}°` });
-  setHint(`Building rotated to ${res.rotation}°.`);
+  setHint(res.cluster ? `Expanded block rotated to ${res.rotation}°.` : `Building rotated to ${res.rotation}°.`);
   if (inspected.kind === 'slot') openSlotInspector(inspected.slot);
   else openTileInspector(inspected.x, inspected.y);
   refreshUi(true);
@@ -3021,7 +3030,8 @@ setHint(loadedFromLink
 if (loadedFromLink) el.hint.classList.add('show');
 window.mosslightDebug = {
   state, world, cam, applyPreset, expandLand, extendLandCell, carveSeaCell, landCellCount, frontierCells, nextExtendCost,
-  tileAt, advance, tapTile, landmarkClusters, toggleInteractMode, openTileInspector,
+  tileAt, advance, tapTile, landmarkClusters, joinedClusterForTile, rotateBuilding,
+  toggleInteractMode, openTileInspector,
   listVisibleActors: () => world.listVisibleActors(),
   beginDragActor: (kind, id) => world.beginDragActor(kind, id),
   moveDragActor: (kind, id, pos, valid) => world.moveDragActor(kind, id, pos, valid),

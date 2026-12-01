@@ -132,15 +132,15 @@ export function makeArchedWindow(w, h, winMat, frameMat, shutterMat) {
 
 export function makeBayWindow(w, h, d, wallMat, winMat, frameMat, roofMat) {
   const g = new THREE.Group();
-  const bay = mesh(new THREE.CylinderGeometry(w * 0.5, w * 0.5, d, 8, 1, false, 0, Math.PI), wallMat);
-  bay.rotation.x = Math.PI / 2;
+  const bay = mesh(new THREE.BoxGeometry(w, h, d), wallMat, 0, 0, d * 0.5);
   g.add(bay);
   const win = makeArchedWindow(w * 0.68, h * 0.72, winMat, frameMat, null);
-  win.position.z = d * 0.52;
+  win.position.z = d + 0.008;
   g.add(win);
-  const cap = mesh(new THREE.CylinderGeometry(w * 0.62, w * 0.62, d * 0.55, 8, 1, false, 0, Math.PI), roofMat);
-  cap.rotation.x = Math.PI / 2;
-  cap.position.y = h * 0.5;
+  const span = Math.max(w, d) * 1.05;
+  const cap = mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, h * 0.32, 4), roofMat, 0, h * 0.5 + h * 0.16, d * 0.5);
+  cap.rotation.y = Math.PI / 4;
+  cap.scale.set(w / span, 1, d / span);
   g.add(cap);
   return g;
 }
@@ -257,11 +257,12 @@ export function makeAwning(w, d, roofMat, trimMat) {
 export function makeCurvedAwning(w, d, roofMat, trimMat) {
   const g = new THREE.Group();
   const canopy = mesh(new THREE.SphereGeometry(1, 12, 6, 0, Math.PI, 0, Math.PI * 0.5), roofMat);
-  canopy.scale.set(w * 0.5, d, 0.13);
+  canopy.scale.set(w * 0.5, d * 0.8, d);
   g.add(canopy);
   for (let i = 0; i < 6; i++) {
     const scallop = mesh(new THREE.SphereGeometry(0.028, 5, 4), trimMat);
-    scallop.position.set(-w * 0.4 + i * w * 0.16, -0.01, d * 0.92);
+    const a = 0.14 * Math.PI + (i / 5) * 0.72 * Math.PI;
+    scallop.position.set(-Math.cos(a) * w * 0.46, 0.005, Math.sin(a) * d * 0.96);
     scallop.scale.set(1, 0.5, 0.6);
     g.add(scallop);
   }

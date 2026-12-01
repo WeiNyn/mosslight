@@ -881,6 +881,19 @@ export function landmarkClusters(state) {
   return joinedClusters(state, LANDMARK_TYPES, 'landmark', true);
 }
 
+export function joinedClusterForTile(state, x, y) {
+  if (!state || !Number.isInteger(x) || !Number.isInteger(y)) return null;
+  const all = [
+    ...rowHouseClusters(state),
+    ...marketRowClusters(state),
+    ...landmarkClusters(state),
+  ];
+  for (const cluster of all) {
+    if (cluster.cells.some((c) => c.x === x && c.y === y)) return cluster;
+  }
+  return null;
+}
+
 export function adjacentDecorCount(state, x, y, decorKey) {
   let c = 0;
   for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
@@ -1880,6 +1893,31 @@ export function rotateBuilding(state, target) {
       ? state.buildings?.[target.slot]
       : null;
   if (!b) return { kind: 'none' };
+  const cluster = target?.kind === 'tile' ? joinedClusterForTile(state, target.x, target.y) : null;
+  if (cluster) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const c of cluster.cells) {
+      if (c.x < minX) minX = c.x;
+      if (c.x > maxX) maxX = c.x;
+      if (c.y < minY) minY = c.y;
+      if (c.y > maxY) maxY = c.y;
+    }
+    const cols = maxX - minX + 1;
+    const rows = maxY - minY + 1;
+    const isSingleRect = cluster.cells.length === cols * rows;
+    const swap180 = (cluster.kind === 'landmark' && isSingleRect && cols !== rows)
+      || (cluster.kind === 'market' && cluster.cells.every((c) => c.type === 'stall') && isSingleRect && cols !== rows);
+    const step = swap180 ? 180 : 90;
+    const nextRot = normalizeRotation((b.rotation || 0) + step);
+    for (const cell of cluster.cells) {
+      const t = tileAt(state, cell.x, cell.y);
+      if (t?.building) t.building.rotation = nextRot;
+    }
+    return { kind: 'rotate', rotation: nextRot, cluster: cluster.kind, cells: cluster.cells.length };
+  }
   b.rotation = normalizeRotation((b.rotation || 0) + 90);
   return { kind: 'rotate', rotation: b.rotation };
 }

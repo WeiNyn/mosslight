@@ -2,13 +2,13 @@ import './setup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  advance, advanceBuildScript, applyPreset, autoHarvestAt, blueprintPreview, buildScriptInfo, carveSeaCell,
-  comboPairs, createState, dailyIncome, decodeShareState, demolishTileBuilding, dynamicEventInfo, encodeShareState,
-  extendLandCell, isReservedLandmarkCell, landCellCount, landmarkClusters, loadState, mergedPairs, moveSlotBuildingToTile, moveTileBuilding, nextExtendCost,
+  advance, advanceBuildScript, applyPreset, autoHarvestAt, blueprintPreview, buildScriptInfo, builtCombos, carveSeaCell,
+  comboPairs, createState, cropPatches, dailyIncome, decodeShareState, demolishTileBuilding, dynamicEventInfo, encodeShareState,
+  extendLandCell, isReservedLandmarkCell, joinedClusterForTile, landCellCount, landmarkClusters, loadState, mergedPairs, moveSlotBuildingToTile, moveTileBuilding, nextExtendCost,
   restoreSnapshot, rotateBuilding, saveState, snapshotState, stackTileBuilding, startBuildScript, tapSlot, tapTile,
   tileAt, triggerDynamicEvent, upgradeTileBuilding,
 } from '../src/game.js';
-import { BLUEPRINT_ORDER, BUILDINGS, DECORS, MAX_ISLAND_CELLS, PRESET_ORDER, PRESETS, SEA_MAX, SEA_MIN } from '../src/content.js';
+import { BLUEPRINT_ORDER, BUILDINGS, DECORS, MAX_ISLAND_CELLS, PRESET_ORDER, PRESETS, ROAD_TYPES, SEA_MAX, SEA_MIN, TOWN_BUILDINGS } from '../src/content.js';
 import { pointInLoop, signedArea, smoothAndOffsetLoop, traceIslandLoops } from '../src/coastline.js';
 import { malformedSaveFixture, v3SaveFixture, v8SaveFixture } from './fixtures.mjs';
 
@@ -175,7 +175,20 @@ test('all presets apply with valid grids', () => {
     }
     const p = PRESETS[id];
     assert.equal(s.tiles.filter((t) => t.building && BUILDINGS[t.building.type]).length, (p.farmBuildings || []).length, `${id} farmBuildings mismatch`);
+    assert.equal(s.tiles.filter((t) => t.building && TOWN_BUILDINGS[t.building.type]).length, (p.townBuildings || []).length, `${id} townBuildings mismatch`);
+    assert.equal(s.tiles.filter((t) => t.decor).length, (p.decors || []).length, `${id} decors mismatch`);
     assert.equal(s.tiles.filter((t) => t.crop).length, (p.crops || []).length, `${id} crops mismatch`);
+    const emptyCount = s.tiles.filter((t) => !t.building && !t.decor && !t.crop).length;
+    assert.ok((s.tiles.length - emptyCount) / s.tiles.length >= 0.48, `${id} fill ratio too low`);
+    const roadCount = s.tiles.filter((t) => ROAD_TYPES.includes(t.decor) || t.decor === 'bridge').length;
+    assert.ok(roadCount >= 10, `${id} road network too sparse (${roadCount})`);
+    const lightCount = s.tiles.filter((t) => t.decor === 'lantern' || t.decor === 'campfire').length;
+    assert.ok(lightCount >= 5, `${id} lighting too sparse (${lightCount})`);
+    assert.ok(builtCombos(s).length + mergedPairs(s).length >= 2, `${id} should have >= 2 active combos/merges`);
+    assert.ok(cropPatches(s).length >= 2, `${id} should have >= 2 2x2 crop patches`);
+    if (['town', 'island', 'winter', 'lakeside', 'atoll'].includes(id)) {
+      assert.ok(landmarkClusters(s).length >= 1, `${id} should showcase an expanded landmark`);
+    }
     const loops = traceIslandLoops(s.tiles);
     assert.equal(loops.outer.length, 1, `${id} should have 1 connected outer loop`);
     if (id === 'blossom' || id === 'atoll') {
@@ -495,4 +508,111 @@ test('all buildings (farm tiles, stacked town tiles, and legacy slots) are movea
   assert.equal(t3.building.type, 'barn');
   assert.equal(t3.building.level, 2);
   assert.equal(t3.building.rotation, 270);
+});
+
+function openBlock(s, w, h) {
+  const n = s.gridSize;
+  for (let y = 0; y + h <= n; y++) {
+    for (let x = 0; x + w <= n; x++) {
+      const cells = [];
+      let ok = true;
+      for (let dy = 0; dy < h && ok; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+          const tile = tileAt(s, x + dx, y + dy);
+          if (!tile) {
+            ok = false;
+            break;
+          }
+          cells.push([x + dx, y + dy]);
+        }
+      }
+      if (ok) return cells;
+    }
+  }
+  return null;
+}
+
+function paintBlock(s, cells, types) {
+  cells.forEach(([x, y], i) => {
+    const tile = tileAt(s, x, y);
+    tile.h = 1;
+    tile.decor = null;
+    tile.crop = null;
+    tile.building = { type: Array.isArray(types) ? types[i] : types, level: 1, floors: 1, rotation: 0 };
+  });
+}
+
+function rotationsOf(s, cells) {
+  return cells.map(([x, y]) => tileAt(s, x, y).building.rotation);
+}
+
+test('joined row houses rotate as one block by 90 degrees', () => {
+  const s = createState();
+  const cells = openBlock(s, 2, 1);
+  paintBlock(s, cells, 'cottage');
+  const cluster = joinedClusterForTile(s, cells[0][0], cells[0][1]);
+  assert.equal(cluster.kind, 'row');
+  assert.equal(cluster.cells.length, 2);
+
+  const res = rotateBuilding(s, { kind: 'tile', x: cells[0][0], y: cells[0][1] });
+  assert.equal(res.cluster, 'row');
+  assert.equal(res.cells, 2);
+  assert.equal(res.rotation, 90);
+  assert.deepEqual(rotationsOf(s, cells), [90, 90]);
+
+  const again = rotateBuilding(s, { kind: 'tile', x: cells[1][0], y: cells[1][1] });
+  assert.equal(again.rotation, 180);
+  assert.deepEqual(rotationsOf(s, cells), [180, 180]);
+});
+
+test('joined market rows rotate by 90 degrees, stall-only rows by 180', () => {
+  const s = createState();
+  const mixed = openBlock(s, 2, 1);
+  paintBlock(s, mixed, ['shop', 'cafe']);
+  const mixedRes = rotateBuilding(s, { kind: 'tile', x: mixed[0][0], y: mixed[0][1] });
+  assert.equal(mixedRes.cluster, 'market');
+  assert.equal(mixedRes.rotation, 90);
+  assert.deepEqual(rotationsOf(s, mixed), [90, 90]);
+
+  const other = createState();
+  const stalls = openBlock(other, 2, 1);
+  paintBlock(other, stalls, 'stall');
+  const stallRes = rotateBuilding(other, { kind: 'tile', x: stalls[0][0], y: stalls[0][1] });
+  assert.equal(stallRes.cluster, 'market');
+  assert.equal(stallRes.rotation, 180);
+  assert.deepEqual(rotationsOf(other, stalls), [180, 180]);
+});
+
+test('joined landmarks rotate by 180 when rectangular and 90 when square', () => {
+  const s = createState();
+  const rect = openBlock(s, 2, 1);
+  paintBlock(s, rect, 'church');
+  const rectRes = rotateBuilding(s, { kind: 'tile', x: rect[0][0], y: rect[0][1] });
+  assert.equal(rectRes.cluster, 'landmark');
+  assert.equal(rectRes.cells, 2);
+  assert.equal(rectRes.rotation, 180);
+  assert.deepEqual(rotationsOf(s, rect), [180, 180]);
+
+  const other = createState();
+  const square = openBlock(other, 2, 2);
+  paintBlock(other, square, 'townhall');
+  assert.equal(joinedClusterForTile(other, square[0][0], square[0][1]).cells.length, 4);
+  const squareRes = rotateBuilding(other, { kind: 'tile', x: square[3][0], y: square[3][1] });
+  assert.equal(squareRes.cluster, 'landmark');
+  assert.equal(squareRes.cells, 4);
+  assert.equal(squareRes.rotation, 90);
+  assert.deepEqual(rotationsOf(other, square), [90, 90, 90, 90]);
+});
+
+test('standalone tiles have no joined cluster and step by 90 degrees', () => {
+  const s = createState();
+  const cells = openBlock(s, 2, 1);
+  paintBlock(s, [[cells[0][0], cells[0][1]]], 'cottage');
+  assert.equal(joinedClusterForTile(s, cells[0][0], cells[0][1]), null);
+  const res = rotateBuilding(s, { kind: 'tile', x: cells[0][0], y: cells[0][1] });
+  assert.equal(res.kind, 'rotate');
+  assert.equal(res.cluster, undefined);
+  assert.equal(res.rotation, 90);
+  assert.equal(tileAt(s, cells[0][0], cells[0][1]).building.rotation, 90);
+  assert.equal(joinedClusterForTile(s, 999, 999), null);
 });

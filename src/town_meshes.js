@@ -2,9 +2,9 @@ import * as THREE from '../vendor/three.module.min.js';
 import { addInk, makeGlowDisc, makeSwingDoor, toonMat } from './meshes.js';
 import {
   makeAwning, makeArchedWindow, makeBalcony, makeBarrel, makeBayWindow, makeBanner,
-  makeChimneyPots, makeCrate, makeCross, makeCurvedAwning, makeDormer, makeFlowerBox,
+  makeChimneyPots, makeCrate, makeCross, makeDormer, makeFlowerBox,
   makeGableRoof, makeLadder, makeLantern, makePlanter, makeRoseWindow, makeSign, makeClockFace,
-  makeTurret, makeVine, makeWindow,
+  makeTurret, makeWindow,
 } from './details.js';
 import { PATTERN_TEX } from './patterns.js';
 import { rng32 } from './sketch.js';
@@ -74,6 +74,23 @@ function addStreetDetails(group, type, y0, mats) {
     bell.position.set(0.35, y0 + 0.16, 0.35);
     group.add(bell);
   }
+}
+
+/* A cluster is laid out around its centre, so turning it there keeps every part
+ * inside the tiles the cluster actually occupies. Square footprints can spin a
+ * full 180, elongated ones only flip end to end. */
+function rotateCluster(group, cx, cz, rotation, cols, rows) {
+  const deg = (((Number(rotation) || 0) % 360) + 360) % 360;
+  const turn = cols === rows ? (deg * Math.PI) / 180 : (deg === 180 || deg === 270 ? Math.PI : 0);
+  if (!turn) return;
+  const pivot = new THREE.Group();
+  pivot.position.set(cx, 0, cz);
+  pivot.rotation.y = turn;
+  const inner = new THREE.Group();
+  inner.position.set(-cx, 0, -cz);
+  inner.add(...group.children);
+  pivot.add(inner);
+  group.add(pivot);
 }
 
 const LANDMARK_STACK_TYPES = new Set(['chapel', 'church', 'tower', 'townhall']);
@@ -253,8 +270,10 @@ function makeCathedralBlock3D(cells, lead, winMat, seasonIdx, chapel) {
   group.add(apseRoof);
 
   const snowCap = addSnowCap(group, crownY + spireH + 0.1, Math.max(length, span) * 0.92, Math.min(length, span) * 0.9);
+  snowCap.position.set(cx, snowCap.position.y, cz);
+  rotateCluster(group, cx, cz, cells[0]?.rotation, cols, rows);
   const glowDisc = makeGlowDisc(Math.max(length, span) * 0.62);
-  glowDisc.position.y = 0.025;
+  glowDisc.position.set(cx, 0.025, cz);
   group.add(glowDisc);
   return { group, anim: {}, snowCap, glowDisc };
 }
@@ -268,6 +287,8 @@ function makeClockTowerBlock3D(cells, lead, winMat, seasonIdx) {
   const maxX = Math.max(...cells.map((c) => c.x));
   const minY = Math.min(...cells.map((c) => c.y));
   const maxY = Math.max(...cells.map((c) => c.y));
+  const cols = maxX - minX + 1;
+  const rows = maxY - minY + 1;
   const alongX = maxX - minX >= maxY - minY;
   const bays = Math.max(maxX - minX + 1, maxY - minY + 1);
   const length = bays * 0.88 - 0.04;
@@ -352,8 +373,10 @@ function makeClockTowerBlock3D(cells, lead, winMat, seasonIdx) {
   group.add(finial);
 
   const snowCap = addSnowCap(group, crownY + 0.42, Math.max(length, width) * 0.82, Math.min(length, width) * 0.9);
+  snowCap.position.set(cx, snowCap.position.y, cz);
+  rotateCluster(group, cx, cz, cells[0]?.rotation, cols, rows);
   const glowDisc = makeGlowDisc(Math.max(length, width) * 0.62);
-  glowDisc.position.y = 0.025;
+  glowDisc.position.set(cx, 0.025, cz);
   group.add(glowDisc);
   return { group, anim: {}, snowCap, glowDisc };
 }
@@ -367,6 +390,8 @@ function makeCivicHallBlock3D(cells, lead, winMat, seasonIdx) {
   const maxX = Math.max(...cells.map((c) => c.x));
   const minY = Math.min(...cells.map((c) => c.y));
   const maxY = Math.max(...cells.map((c) => c.y));
+  const cols = maxX - minX + 1;
+  const rows = maxY - minY + 1;
   const alongX = maxX - minX >= maxY - minY;
   const bays = Math.max(maxX - minX + 1, maxY - minY + 1);
   const length = bays * 0.9 - 0.04;
@@ -443,8 +468,10 @@ function makeCivicHallBlock3D(cells, lead, winMat, seasonIdx) {
   group.add(bell);
 
   const snowCap = addSnowCap(group, 0.08 + h + 0.5, Math.max(length, width) * 0.86, Math.min(length, width) * 0.9);
+  snowCap.position.set(cx, snowCap.position.y, cz);
+  rotateCluster(group, cx, cz, cells[0]?.rotation, cols, rows);
   const glowDisc = makeGlowDisc(Math.max(length, width) * 0.62);
-  glowDisc.position.y = 0.025;
+  glowDisc.position.set(cx, 0.025, cz);
   group.add(glowDisc);
   return { group, anim: {}, snowCap, glowDisc };
 }
@@ -587,8 +614,10 @@ export function makeLandmarkBlock3D(cells, lead, winMat, seasonIdx, opts = {}) {
   }
 
   const snowCap = addSnowCap(group, crownY + 0.2, Math.max(w, d) * 0.9, Math.min(w, d) * 0.9);
+  snowCap.position.set(cx, snowCap.position.y, cz);
+  rotateCluster(group, cx, cz, cells[0]?.rotation, cols, rows);
   const glowDisc = makeGlowDisc(Math.max(w, d) * 0.62);
-  glowDisc.position.y = 0.025;
+  glowDisc.position.set(cx, 0.025, cz);
   group.add(glowDisc);
   return { group, anim: {}, snowCap, glowDisc };
 }
@@ -975,6 +1004,10 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       canopy.position.set(0.24, y0 + 0.48, -0.1);
       addInk(canopy, { soft: true });
       group.add(canopy);
+      const pavilionPole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.44, 6), darkWoodMat);
+      pavilionPole.position.set(0.24, y0 + 0.22, -0.1);
+      addInk(pavilionPole, { soft: true });
+      group.add(pavilionPole);
     }
     topMastY = y0 + 0.65;
   } else if (type === 'cafe') {
@@ -1019,6 +1052,9 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
       umb.position.set(0.18, y0 + 0.3, 0.33);
       addInk(umb, { soft: true });
       group.add(umb);
+      const umbPole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.2, 5), darkWoodMat);
+      umbPole.position.set(0.18, y0 + 0.2, 0.33);
+      group.add(umbPole);
     }
     topMastY = y0 + ch + 0.38;
   } else if (type === 'shop') {
@@ -1692,17 +1728,6 @@ export function makeTownBuilding3D(type, level, ctx, winMat, seasonIdx) {
     }
   }
 
-  if (ctx.nearPath && !ctx.rowhouse) {
-    const stoop = makeCurvedAwning(0.4, 0.11, roofSlate, wallMat);
-    stoop.position.set(0, y0 + 0.36, 0.36);
-    group.add(stoop);
-  }
-  if (ctx.nearSquare) {
-    const vine = makeVine(0.5, toonMat('#6f9658'), darkWoodMat);
-    vine.position.set(0.36, y0 + 0.05, 0.36);
-    group.add(vine);
-  }
-
   glowDisc = makeGlowDisc(0.76);
   glowDisc.position.y = 0.025;
   group.add(glowDisc);
@@ -1738,6 +1763,19 @@ function rectPartition(cells) {
     rects.push(rect);
   }
   return rects;
+}
+
+/* Which wall a cell shows its face on: the first free side, starting from the
+ * cluster's own rotation so the front follows the building around. */
+function pickFrontSide(full, sides, rotation = 0) {
+  const rot = (((Number(rotation) || 0) % 360) + 360) % 360;
+  const dirs = ['s', 'e', 'n', 'w'];
+  const start = Math.round(rot / 90) % 4;
+  for (let i = 0; i < 4; i++) {
+    const side = dirs[(start + i) % 4];
+    if (full.includes(side)) return side;
+  }
+  return sides[0].side;
 }
 
 function heightRuns(cells, heightOf) {
@@ -1791,8 +1829,8 @@ export function makeRowHouse3D(cells, lead, winMat, seasonIdx) {
   }
   group.add(snowGroup);
 
-  function placeSide(mesh, side, off, y, x, z) {
-    const edge = 0.505;
+  function placeSide(mesh, side, off, y, x, z, out = 0) {
+    const edge = 0.505 + out;
     if (side === 's') mesh.position.set(x + off, y, z + edge);
     else if (side === 'n') {
       mesh.position.set(x - off, y, z - edge);
@@ -1877,7 +1915,7 @@ export function makeRowHouse3D(cells, lead, winMat, seasonIdx) {
       }
 
       const full = sides.filter((s) => s.from === 0).map((s) => s.side);
-      const front = full.includes('s') ? 's' : full.includes('e') ? 'e' : full.includes('w') ? 'w' : full.includes('n') ? 'n' : sides[0].side;
+      const front = pickFrontSide(full, sides, cell.rotation || 0);
 
       if (full.includes(front)) {
         const door = arched
@@ -1916,17 +1954,15 @@ export function makeRowHouse3D(cells, lead, winMat, seasonIdx) {
         }
       }
 
-      if (cell.level >= 2 && front === 's' && full.includes('s')) {
+      if (cell.level >= 2 && full.includes(front)) {
         const awning = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.035, 0.14), coverMat);
-        awning.position.set(x, y0 + 0.29, z + 0.56);
         awning.rotation.x = 0.24;
         addInk(awning, { soft: true });
-        group.add(awning);
+        placeSide(awning, front, 0, y0 + 0.29, x, z, 0.055);
       }
-      if (cell.level >= 3 && front === 's' && cell.floors > 1) {
+      if (cell.level >= 3 && full.includes(front) && cell.floors > 1) {
         const balc = makeBalcony(0.34, 0.1, darkWoodMat, woodMat);
-        balc.position.set(x, y0 + floorH + 0.02, z + 0.56);
-        group.add(balc);
+        placeSide(balc, front, 0, y0 + floorH + 0.02, x, z, 0.055);
       }
 
       if (full.includes(front)) {
@@ -2011,8 +2047,6 @@ export function makeMarketRow3D(cells, lead, winMat, seasonIdx) {
   const maxX = Math.max(...cells.map((c) => c.x));
   const minY = Math.min(...cells.map((c) => c.y));
   const maxY = Math.max(...cells.map((c) => c.y));
-  const cx = (minX + maxX) * 0.5 - lead.x;
-  const cz = (minY + maxY) * 0.5 - lead.y;
   const w = maxX - minX + 0.94;
   const d = maxY - minY + 0.94;
   const level = Math.max(...cells.map((c) => c.level));
@@ -2050,46 +2084,70 @@ export function makeMarketRow3D(cells, lead, winMat, seasonIdx) {
   }
 
   if (stallOnly) {
-    const counter = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, 0.22, 0.44), woodMat);
-    counter.position.set(cx, y0 + 0.11, cz + 0.05);
-    counter.castShadow = true;
-    addInk(counter, { soft: true });
-    group.add(counter);
+    /* One stall per maximal rectangle: an L or a vertical run would otherwise
+     * build a single counter that overhangs the tiles it does not own. */
+    for (const rect of rectPartition(cells)) {
+      const rMinX = Math.min(...rect.map((c) => c.x));
+      const rMaxX = Math.max(...rect.map((c) => c.x));
+      const rMinY = Math.min(...rect.map((c) => c.y));
+      const rMaxY = Math.max(...rect.map((c) => c.y));
+      const cols = rMaxX - rMinX + 1;
+      const rows = rMaxY - rMinY + 1;
+      const alongX = cols >= rows;
+      const longCells = alongX ? cols : rows;
+      const len = (alongX ? cols : rows) - 0.06;
+      const rot = (((Number(rect[0]?.rotation) || 0) % 360) + 360) % 360;
+      const stallPivot = new THREE.Group();
+      stallPivot.position.set((rMinX + rMaxX) * 0.5 - lead.x, 0, (rMinY + rMaxY) * 0.5 - lead.y);
 
-    for (const cell of cells) {
-      const x = cell.x - lead.x;
-      for (const px of [-0.36, 0.36]) {
-        for (const pz of [-0.14, 0.22]) {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.48, 0.045), darkWoodMat);
-          post.position.set(x + px, y0 + 0.24, cz + pz);
-          group.add(post);
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(len - 0.02, 0.22, 0.44), woodMat);
+      counter.position.set(0, y0 + 0.11, 0.05);
+      counter.castShadow = true;
+      addInk(counter, { soft: true });
+      stallPivot.add(counter);
+
+      const longOf = (cell) => (alongX ? cell.x - rMinX : cell.y - rMinY) - (longCells - 1) * 0.5;
+      for (const cell of rect) {
+        const lx = longOf(cell);
+        for (const px of [-0.36, 0.36]) {
+          for (const pz of [-0.14, 0.22]) {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.48, 0.045), darkWoodMat);
+            post.position.set(lx + px, y0 + 0.24, pz);
+            stallPivot.add(post);
+          }
+        }
+        for (let g = -1; g <= 1; g++) {
+          const goods = new THREE.Mesh(
+            new THREE.SphereGeometry(0.065, 6, 5),
+            toonMat(['#e2823c', '#7d9c53', '#e9c34a'][((cell.x + g + 9) % 3)]),
+          );
+          goods.position.set(lx + g * 0.18, y0 + 0.25, 0.06);
+          stallPivot.add(goods);
         }
       }
-      for (let g = -1; g <= 1; g++) {
-        const goods = new THREE.Mesh(
-          new THREE.SphereGeometry(0.065, 6, 5),
-          toonMat(['#e2823c', '#7d9c53', '#e9c34a'][((cell.x + g + 9) % 3)]),
-        );
-        goods.position.set(x + g * 0.18, y0 + 0.25, cz + 0.06);
-        group.add(goods);
-      }
-    }
 
-    const stripeCols = ['#e8a84a', '#fbf5e7', '#d4535f', '#fbf5e7'];
-    const segW = w / (cells.length * 4);
-    for (let i = 0; i < cells.length * 4; i++) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(segW, 0.05, 0.54), toonMat(stripeCols[i % 4]));
-      strip.position.set(cx - w * 0.5 + segW * (i + 0.5), y0 + 0.51, cz + 0.04);
-      strip.rotation.x = 0.16;
-      strip.castShadow = true;
-      addInk(strip, { soft: true });
-      group.add(strip);
-    }
-    for (let i = 0; i < cells.length * 3; i++) {
-      const flag = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.09, 3), toonMat(i % 2 ? '#e9c34a' : '#d4535f'));
-      flag.rotation.x = Math.PI;
-      flag.position.set(cx - w * 0.5 + (i + 0.5) * (w / (cells.length * 3)), y0 + 0.43, cz + 0.28);
-      group.add(flag);
+      const stripeCols = ['#e8a84a', '#fbf5e7', '#d4535f', '#fbf5e7'];
+      const segW = len / (rect.length * 4);
+      for (let i = 0; i < rect.length * 4; i++) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(segW, 0.05, 0.54), toonMat(stripeCols[i % 4]));
+        strip.position.set(-len * 0.5 + segW * (i + 0.5), y0 + 0.51, 0.04);
+        strip.rotation.x = 0.16;
+        strip.castShadow = true;
+        addInk(strip, { soft: true });
+        stallPivot.add(strip);
+      }
+      for (let i = 0; i < rect.length * 3; i++) {
+        const flag = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.09, 3), toonMat(i % 2 ? '#e9c34a' : '#d4535f'));
+        flag.rotation.x = Math.PI;
+        flag.position.set(-len * 0.5 + (i + 0.5) * (len / (rect.length * 3)), y0 + 0.43, 0.28);
+        stallPivot.add(flag);
+      }
+
+      if (cols === rows) stallPivot.rotation.y = (rot * Math.PI) / 180;
+      else if (alongX) stallPivot.rotation.y = (rot === 180 || rot === 270) ? Math.PI : 0;
+      else stallPivot.rotation.y = (rot === 180 || rot === 270) ? -Math.PI / 2 : Math.PI / 2;
+
+      group.add(stallPivot);
     }
   } else {
     const byKey = new Map(cells.map((c) => [`${c.x},${c.y}`, c]));
@@ -2105,16 +2163,17 @@ export function makeMarketRow3D(cells, lead, winMat, seasonIdx) {
     group.add(snowGroup);
     snowCap = snowGroup;
 
-    function putFront(mesh, side, off, y, x, z) {
-      if (side === 's') mesh.position.set(x + off, y, z + 0.505);
+    function putFront(mesh, side, off, y, x, z, out = 0) {
+      const edge = 0.505 + out;
+      if (side === 's') mesh.position.set(x + off, y, z + edge);
       else if (side === 'n') {
-        mesh.position.set(x - off, y, z - 0.505);
+        mesh.position.set(x - off, y, z - edge);
         mesh.rotation.y = Math.PI;
       } else if (side === 'e') {
-        mesh.position.set(x + 0.505, y, z + off);
+        mesh.position.set(x + edge, y, z + off);
         mesh.rotation.y = Math.PI / 2;
       } else {
-        mesh.position.set(x - 0.505, y, z - off);
+        mesh.position.set(x - edge, y, z - off);
         mesh.rotation.y = -Math.PI / 2;
       }
       group.add(mesh);
@@ -2177,7 +2236,7 @@ export function makeMarketRow3D(cells, lead, winMat, seasonIdx) {
         }
 
         const full = sides.filter((s) => s.from === 0).map((s) => s.side);
-        const front = full.includes('s') ? 's' : full.includes('e') ? 'e' : full.includes('w') ? 'w' : full.includes('n') ? 'n' : sides[0].side;
+        const front = pickFrontSide(full, sides, cell.rotation || 0);
         if (full.includes(front) && cell.type !== 'stall') {
           for (const off of [-0.47, 0.47]) {
             const seam = new THREE.Mesh(new THREE.BoxGeometry(0.018, h, 0.035), cTrim);
@@ -2196,10 +2255,15 @@ export function makeMarketRow3D(cells, lead, winMat, seasonIdx) {
             putFront(box, front, 0.22, y0 + 0.08, x, z);
           }
           const awning = makeAwning(0.62, 0.22, cRoof, cTrim);
-          putFront(awning, front, 0, y0 + 0.34, x, z + 0.04);
+          putFront(awning, front, 0, y0 + 0.34, x, z, 0.04);
           for (const off of [-0.18, 0.18]) {
+            const tblGroup = new THREE.Group();
             const table = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.03, 6), woodMat);
-            putFront(table, front, off, y0 + 0.11, x, z + 0.1);
+            table.position.y = 0.11;
+            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.11, 5), darkWoodMat);
+            leg.position.y = 0.055;
+            tblGroup.add(table, leg);
+            putFront(tblGroup, front, off, y0, x, z, 0.1);
           }
           for (let f = 1; f < floors; f++) {
             for (const off of [-0.22, 0.22]) {
@@ -2224,7 +2288,7 @@ export function makeMarketRow3D(cells, lead, winMat, seasonIdx) {
             putFront(box, front, 0.16, y0 + 0.07, x, z);
           }
           const awning = makeAwning(0.58, 0.2, cRoof, cTrim);
-          putFront(awning, front, 0, y0 + 0.4, x, z + 0.03);
+          putFront(awning, front, 0, y0 + 0.4, x, z, 0.03);
           const sign = makeSign(cRoof, goldMat);
           putFront(sign, front, 0, y0 + 0.52, x, z);
           for (let f = 1; f < floors; f++) {
@@ -2251,13 +2315,13 @@ export function makeMarketRow3D(cells, lead, winMat, seasonIdx) {
           putFront(hangSign, front, 0.34, y0 + 0.34, x, z);
         } else {
           const counter = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.22, 0.44), woodMat);
-          putFront(counter, front, 0, y0 + 0.11, x, z + 0.04);
+          putFront(counter, front, 0, y0 + 0.11, x, z, 0.04);
           for (let g = -1; g <= 1; g++) {
             const goods = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 5), toonMat(['#e2823c', '#7d9c53', '#e9c34a'][g + 1]));
-            putFront(goods, front, g * 0.18, y0 + 0.25, x, z + 0.04);
+            putFront(goods, front, g * 0.18, y0 + 0.25, x, z, 0.04);
           }
           const awning = makeAwning(0.9, 0.24, cRoof, cTrim);
-          putFront(awning, front, 0, y0 + 0.5, x, z + 0.04);
+          putFront(awning, front, 0, y0 + 0.5, x, z, 0.04);
         }
 
         if (full.includes(front) && cell.type !== 'stall') {
