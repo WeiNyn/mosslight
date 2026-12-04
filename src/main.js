@@ -10,6 +10,8 @@ import {
 } from './content.js';
 import { initWorld } from './render.js';
 import { createAudio } from './audio.js';
+import { uiIcon, itemIcon, itemIconBg } from './icons.js';
+import { createItemPreview } from './item_preview.js';
 import {
   advance, applyPreset, autoHarvestAt, autoPlantAt, buildingAuraMult, builtCombos, buyUpgrade,
   buildScriptInfo, blueprintPreview, carveSeaCell, comboPairs, startBuildScript, stopBuildScript, toggleBuildScript,
@@ -52,6 +54,7 @@ const el = {
   musicbtn: document.getElementById('musicbtn'),
   mutebtn: document.getElementById('mutebtn'),
   tileinfo: document.getElementById('tileinfo'),
+  itempreview: document.getElementById('itempreview'),
   docktabs: document.getElementById('docktabs'),
   interactbtn: document.getElementById('interactbtn'),
   brushbtn: document.getElementById('brushbtn'),
@@ -198,13 +201,16 @@ function syncAudioBtns() {
   const m = audio.isMuted();
   el.mutebtn.classList.toggle('muted', m);
   el.mutebtn.setAttribute('aria-pressed', m ? 'true' : 'false');
-  el.mutebtn.textContent = m ? '✕' : '♪';
+  el.mutebtn.innerHTML = uiIcon(m ? 'sound_off' : 'sound');
 
   const mu = audio.isMusicOn();
   el.musicbtn.classList.toggle('muted', !mu || m);
   el.musicbtn.setAttribute('aria-pressed', mu ? 'true' : 'false');
+  el.musicbtn.innerHTML = uiIcon(mu && !m ? 'music' : 'music_off');
 }
 syncAudioBtns();
+
+const itemPreview = createItemPreview(el.itempreview);
 
 window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
 window.addEventListener('keydown', () => audio.unlock(), { once: true });
@@ -348,6 +354,7 @@ function anySheetOpen() {
 }
 
 function closeAllSheets() {
+  itemPreview.hide();
   el.sheet.hidden = true;
   el.studiosheet.hidden = true;
   el.postcardsheet.hidden = true;
@@ -359,9 +366,14 @@ function clamp(v, min, max) {
 }
 
 function resize() {
+  itemPreview.hide();
   world.resize(window.innerWidth, window.innerHeight);
 }
 window.addEventListener('resize', resize);
+window.addEventListener('blur', () => itemPreview.hide());
+window.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch' && !e.target.closest?.('#seedbar')) itemPreview.hide();
+});
 
 function panByScreen(dx, dy) {
   const scale = 0.016 / cam.zoom;
@@ -1762,6 +1774,10 @@ function tryExpandLand() {
 
 /* ------------------------------------------------------------------- dock */
 
+function dockIconHtml(kind, key) {
+  return `<span class="swatch icon-tile" style="--tile-bg:${itemIconBg(kind, key)}">${itemIcon(kind, key)}</span>`;
+}
+
 function buildDock() {
   el.seedbar.innerHTML = '';
   const costLabel = (c) => (state.sandbox ? 'Free' : `${c}◎`);
@@ -1773,7 +1789,9 @@ function buildDock() {
       b.className = 'seed';
       b.type = 'button';
       b.dataset.key = key;
-      b.innerHTML = `<span class="swatch" style="background:${def.fruit}"></span><span class="name">${def.name}</span><span class="cost">${costLabel(def.cost)}</span>`;
+      b.dataset.previewKind = 'seed';
+      b.dataset.previewKey = key;
+      b.innerHTML = `${dockIconHtml('seed', key)}<span class="name">${def.name}</span><span class="cost">${costLabel(def.cost)}</span>`;
       b.addEventListener('click', () => {
         audio.tick();
         state.seed = key;
@@ -1787,7 +1805,9 @@ function buildDock() {
     comp.className = 'seed';
     comp.type = 'button';
     comp.dataset.tool = 'compost';
-    comp.innerHTML = `<span class="swatch soil"></span><span class="name">Compost</span><span class="cost">${costLabel(COMPOST_COST)}</span>`;
+    comp.dataset.previewKind = 'tool';
+    comp.dataset.previewKey = 'compost';
+    comp.innerHTML = `${dockIconHtml('tool', 'compost')}<span class="name">Compost</span><span class="cost">${costLabel(COMPOST_COST)}</span>`;
     comp.addEventListener('click', () => {
       audio.tick();
       state.tool = 'compost';
@@ -1800,7 +1820,9 @@ function buildDock() {
     feed.className = 'seed';
     feed.type = 'button';
     feed.dataset.tool = 'feed';
-    feed.innerHTML = `<span class="swatch feed"></span><span class="name">Feed</span><span class="cost">${costLabel(FEED_COST)}</span>`;
+    feed.dataset.previewKind = 'tool';
+    feed.dataset.previewKey = 'feed';
+    feed.innerHTML = `${dockIconHtml('tool', 'feed')}<span class="name">Feed</span><span class="cost">${costLabel(FEED_COST)}</span>`;
     feed.addEventListener('click', () => {
       audio.tick();
       state.tool = 'feed';
@@ -1809,19 +1831,15 @@ function buildDock() {
     });
     el.seedbar.appendChild(feed);
   } else if (state.tab === 'roads') {
-    const glyphs = {
-      path: '∷', road_cobble: '▦', road_dirt: '═', road_boardwalk: '▤', road_brick: '▥',
-    };
-    const cols = {
-      path: '#d6c8ae', road_cobble: '#b8b2a6', road_dirt: '#b88f64', road_boardwalk: '#c99c6d', road_brick: '#c97c65',
-    };
     for (const dk of ROAD_ORDER) {
       const def = DECORS[dk];
       const b = document.createElement('button');
       b.className = 'seed';
       b.type = 'button';
       b.dataset.tool = `decor:${dk}`;
-      b.innerHTML = `<span class="swatch decor" style="background:${cols[dk] || '#d6c8ae'}">${glyphs[dk] || '∷'}</span><span class="name">${def.name}</span><span class="cost">${costLabel(def.cost)}</span>`;
+      b.dataset.previewKind = 'decor';
+      b.dataset.previewKey = dk;
+      b.innerHTML = `${dockIconHtml('decor', dk)}<span class="name">${def.name}</span><span class="cost">${costLabel(def.cost)}</span>`;
       b.addEventListener('click', () => {
         audio.tick();
         state.tool = `decor:${dk}`;
@@ -1834,7 +1852,9 @@ function buildDock() {
     clr.className = 'seed';
     clr.type = 'button';
     clr.dataset.tool = 'clear';
-    clr.innerHTML = `<span class="swatch sculpt">✕</span><span class="name">Clear</span><span class="cost">Free</span>`;
+    clr.dataset.previewKind = 'tool';
+    clr.dataset.previewKey = 'clear';
+    clr.innerHTML = `${dockIconHtml('tool', 'clear')}<span class="name">Clear</span><span class="cost">Free</span>`;
     clr.addEventListener('click', () => {
       audio.tick();
       state.tool = 'clear';
@@ -1843,23 +1863,15 @@ function buildDock() {
     });
     el.seedbar.appendChild(clr);
   } else if (state.tab === 'decor') {
-    const glyphs = {
-      flowerbed: '✿', tree: '♣', pine: '▲', palm: '✾', hedge: '▬', fence_wood: '╫',
-      lantern: '◈', bench: '╤', campfire: '🜂', picnic: '⊞', gazebo: '⌂',
-      statue: '♟', well_decor: '◎', boulder: '◆', signpost: '⚑', haystack: '◒', brook: '≈',
-    };
-    const cols = {
-      flowerbed: '#e9a8b8', tree: '#8fb069', pine: '#5f8b5b', palm: '#79a85d', hedge: '#6c9c56', fence_wood: '#c49664',
-      lantern: '#f0cf6e', bench: '#c99f72', campfire: '#eb8d4d', picnic: '#e88b7d', gazebo: '#e8dcc8',
-      statue: '#c8c3b8', well_decor: '#a9b3b8', boulder: '#9fa09b', signpost: '#c69b6d', haystack: '#e4be63', brook: '#8bc0cf',
-    };
     for (const dk of DECOR_ORDER) {
       const def = DECORS[dk];
       const b = document.createElement('button');
       b.className = 'seed';
       b.type = 'button';
       b.dataset.tool = `decor:${dk}`;
-      b.innerHTML = `<span class="swatch decor" style="background:${cols[dk] || '#d6c8ae'}">${glyphs[dk] || '✦'}</span><span class="name">${def.name}</span><span class="cost">${costLabel(def.cost)}</span>`;
+      b.dataset.previewKind = 'decor';
+      b.dataset.previewKey = dk;
+      b.innerHTML = `${dockIconHtml('decor', dk)}<span class="name">${def.name}</span><span class="cost">${costLabel(def.cost)}</span>`;
       b.addEventListener('click', () => {
         audio.tick();
         state.tool = `decor:${dk}`;
@@ -1872,7 +1884,9 @@ function buildDock() {
     clr.className = 'seed';
     clr.type = 'button';
     clr.dataset.tool = 'clear';
-    clr.innerHTML = `<span class="swatch sculpt">✕</span><span class="name">Clear</span><span class="cost">Free</span>`;
+    clr.dataset.previewKind = 'tool';
+    clr.dataset.previewKey = 'clear';
+    clr.innerHTML = `${dockIconHtml('tool', 'clear')}<span class="name">Clear</span><span class="cost">Free</span>`;
     clr.addEventListener('click', () => {
       audio.tick();
       state.tool = 'clear';
@@ -1881,19 +1895,15 @@ function buildDock() {
     });
     el.seedbar.appendChild(clr);
   } else if (state.tab === 'town') {
-    const glyphs = {
-      cottage: '⌂', block: '🏢', stall: '⛺', fountain: '◎', cafe: '☕',
-      shop: '⊞', inn: '⚑', chapel: '⛪', church: '✝', playground: '⚑',
-      harbor: '⚓', port: '⛴', townhall: '🏛', firehouse: '🚒',
-      seedstore: '🌾', feeder: '🥕', tower: '♜',
-    };
     for (const tk of TOWN_BUILDING_ORDER) {
       const def = TOWN_BUILDINGS[tk];
       const b = document.createElement('button');
       b.className = 'seed';
       b.type = 'button';
       b.dataset.tool = `town:${tk}`;
-      b.innerHTML = `<span class="swatch town" style="background:${def.swatch}">${glyphs[tk] || '⌂'}</span><span class="name">${def.name}</span><span class="cost">${costLabel(def.cost)}</span>`;
+      b.dataset.previewKind = 'town';
+      b.dataset.previewKey = tk;
+      b.innerHTML = `${dockIconHtml('town', tk)}<span class="name">${def.name}</span><span class="cost">${costLabel(def.cost)}</span>`;
       b.addEventListener('click', () => {
         audio.tick();
         state.tool = `town:${tk}`;
@@ -1906,7 +1916,9 @@ function buildDock() {
     clr.className = 'seed';
     clr.type = 'button';
     clr.dataset.tool = 'clear';
-    clr.innerHTML = `<span class="swatch sculpt">✕</span><span class="name">Clear</span><span class="cost">Free</span>`;
+    clr.dataset.previewKind = 'tool';
+    clr.dataset.previewKey = 'clear';
+    clr.innerHTML = `${dockIconHtml('tool', 'clear')}<span class="name">Clear</span><span class="cost">Free</span>`;
     clr.addEventListener('click', () => {
       audio.tick();
       state.tool = 'clear';
@@ -1915,18 +1927,20 @@ function buildDock() {
     });
     el.seedbar.appendChild(clr);
   } else {
-    for (const [id, label, sym, costStr, hint] of [
-      ['raise', 'Raise', '▲', costLabel(SCULPT_COST), `Raise selected. Lift plots up to Summit height ${MAX_HEIGHT}.`],
-      ['lower', 'Lower', '▼', costLabel(SCULPT_COST), 'Lower selected. Sink plots down toward Lowland.'],
-      ['level', 'Level', '═', costLabel(SCULPT_COST), 'Level selected. Set plot back to Terrace height 1.'],
-      ['grass', 'Grass', '░', 'Free', 'Restore bare tilled plots back to meadow grass.'],
-      ['clear', 'Clear', '✕', 'Free', 'Clear selected. Remove any crop, building, or decoration.'],
+    for (const [id, label, costStr, hint] of [
+      ['raise', 'Raise', costLabel(SCULPT_COST), `Raise selected. Lift plots up to Summit height ${MAX_HEIGHT}.`],
+      ['lower', 'Lower', costLabel(SCULPT_COST), 'Lower selected. Sink plots down toward Lowland.'],
+      ['level', 'Level', costLabel(SCULPT_COST), 'Level selected. Set plot back to Terrace height 1.'],
+      ['grass', 'Grass', 'Free', 'Restore bare tilled plots back to meadow grass.'],
+      ['clear', 'Clear', 'Free', 'Clear selected. Remove any crop, building, or decoration.'],
     ]) {
       const sb = document.createElement('button');
       sb.className = 'seed';
       sb.type = 'button';
       sb.dataset.tool = id;
-      sb.innerHTML = `<span class="swatch sculpt">${sym}</span><span class="name">${label}</span><span class="cost">${costStr}</span>`;
+      sb.dataset.previewKind = 'tool';
+      sb.dataset.previewKey = id;
+      sb.innerHTML = `${dockIconHtml('tool', id)}<span class="name">${label}</span><span class="cost">${costStr}</span>`;
       sb.addEventListener('click', () => {
         audio.tick();
         state.tool = id;
@@ -1941,7 +1955,9 @@ function buildDock() {
     extBtn.className = 'seed';
     extBtn.type = 'button';
     extBtn.dataset.tool = 'extend';
-    extBtn.innerHTML = `<span class="swatch sculpt">＋</span><span class="name">Extend</span><span class="cost">${extCost === null ? `Max ${MAX_ISLAND_CELLS}` : costLabel(extCost)}</span>`;
+    extBtn.dataset.previewKind = 'tool';
+    extBtn.dataset.previewKey = 'extend';
+    extBtn.innerHTML = `${dockIconHtml('tool', 'extend')}<span class="name">Extend</span><span class="cost">${extCost === null ? `Max ${MAX_ISLAND_CELLS}` : costLabel(extCost)}</span>`;
     extBtn.addEventListener('click', () => {
       audio.tick();
       state.tool = 'extend';
@@ -1954,7 +1970,9 @@ function buildDock() {
     carveBtn.className = 'seed';
     carveBtn.type = 'button';
     carveBtn.dataset.tool = 'carve';
-    carveBtn.innerHTML = `<span class="swatch sculpt">≈</span><span class="name">Carve</span><span class="cost">${costLabel(CARVE_COST)}</span>`;
+    carveBtn.dataset.previewKind = 'tool';
+    carveBtn.dataset.previewKey = 'carve';
+    carveBtn.innerHTML = `${dockIconHtml('tool', 'carve')}<span class="name">Carve</span><span class="cost">${costLabel(CARVE_COST)}</span>`;
     carveBtn.addEventListener('click', () => {
       audio.tick();
       state.tool = 'carve';
@@ -1964,6 +1982,157 @@ function buildDock() {
     el.seedbar.appendChild(carveBtn);
   }
 }
+
+function formatDurationShort(ms) {
+  const sec = Math.round(ms / 1000);
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s ? `${m}m ${s}s` : `${m}m`;
+}
+
+function dockPreviewMeta(kind, key) {
+  const fmtCost = (c) => (state.sandbox || c === 0 ? 'Free' : `${c}◎`);
+
+  if (kind === 'seed') {
+    const def = CROPS[key];
+    if (!def) return null;
+    return {
+      title: def.name,
+      cost: fmtCost(def.cost),
+      tags: [`Yield +${def.value}◎`, formatDurationShort(def.growMs)],
+      desc: 'Plant on any plot, then water to help it grow.',
+    };
+  }
+
+  if (kind === 'decor') {
+    const def = DECORS[key];
+    if (!def) return null;
+    const tags = [];
+    if (ROAD_ORDER.includes(key) || key === 'hedge' || key === 'fence_wood' || key === 'brook') {
+      tags.push('Auto-links');
+    }
+    if (key === 'lantern' || key === 'campfire') tags.push('Night glow');
+    if (key === 'well_decor' || key === 'brook') tags.push('Keeps damp');
+    if (key === 'flowerbed') tags.push('+8% crop');
+    if (key === 'gazebo') tags.push('+6% crop');
+    return {
+      title: def.name,
+      cost: fmtCost(def.cost),
+      tags,
+      desc: def.desc,
+    };
+  }
+
+  if (kind === 'town') {
+    const def = TOWN_BUILDINGS[key];
+    if (!def) return null;
+    const tags = [`+${def.income}◎/morning`];
+    if (def.stackable) tags.push(`Stacks ${def.maxFloors || MAX_FLOORS}F`);
+    if (def.coinBonus) tags.push(`+${Math.round(def.coinBonus * 100)}% harvest`);
+    if (def.growthBonus) tags.push(`+${Math.round(def.growthBonus * 100)}% growth`);
+    return {
+      title: def.name,
+      cost: fmtCost(def.cost),
+      tags,
+      desc: def.desc,
+    };
+  }
+
+  if (kind === 'tool') {
+    const toolMeta = {
+      compost: {
+        title: 'Compost',
+        cost: fmtCost(COMPOST_COST),
+        tags: ['+Soil richness'],
+        desc: 'Enriches bare soil so crops yield extra harvest coins.',
+      },
+      feed: {
+        title: 'Animal Feed',
+        cost: fmtCost(FEED_COST),
+        tags: ['Happy livestock'],
+        desc: 'Toss golden grain to feed farm animals and boost morning gifts.',
+      },
+      raise: {
+        title: 'Raise Terrace',
+        cost: fmtCost(SCULPT_COST),
+        tags: ['Height +1', `Max ${MAX_HEIGHT}`],
+        desc: 'Lift land plots into hillsides and high overlooks.',
+      },
+      lower: {
+        title: 'Lower Terrace',
+        cost: fmtCost(SCULPT_COST),
+        tags: ['Height −1', 'Min 0'],
+        desc: 'Step plots down toward damp lowland meadows.',
+      },
+      level: {
+        title: 'Level Terrace',
+        cost: fmtCost(SCULPT_COST),
+        tags: ['Height 1'],
+        desc: 'Flatten any raised or sunken plot back to terrace height 1.',
+      },
+      grass: {
+        title: 'Meadow Grass',
+        cost: 'Free',
+        tags: ['Restore turf'],
+        desc: 'Turn bare tilled earth back into soft meadow grass.',
+      },
+      clear: {
+        title: 'Clear Plot',
+        cost: 'Free',
+        tags: ['Remove item'],
+        desc: 'Remove a crop, road, decoration, or building from a tile.',
+      },
+      extend: (() => {
+        const ext = nextExtendCost(state);
+        return {
+          title: 'Extend Island',
+          cost: ext === null ? `Max ${MAX_ISLAND_CELLS}` : fmtCost(ext),
+          tags: [`${landCellCount(state)}/${MAX_ISLAND_CELLS} cells`],
+          desc: 'Claim adjacent sea frontier tiles to grow your island.',
+        };
+      })(),
+      carve: {
+        title: 'Carve Sea',
+        cost: fmtCost(CARVE_COST),
+        tags: ['Coastline'],
+        desc: 'Carve empty coastal land cells back into ocean water.',
+      },
+    };
+    return toolMeta[key] || null;
+  }
+
+  return null;
+}
+
+function showPreviewForButton(btn) {
+  if (!btn || photoMode || anySheetOpen()) return;
+  const kind = btn.dataset.previewKind;
+  const key = btn.dataset.previewKey;
+  if (!kind || !key) return;
+  const meta = dockPreviewMeta(kind, key);
+  if (!meta) return;
+  itemPreview.show(btn, { kind, key }, meta, seasonOf(state));
+}
+
+el.seedbar.addEventListener('pointerover', (e) => {
+  if (e.pointerType === 'touch') return;
+  const btn = e.target.closest('.seed');
+  if (!btn || !el.seedbar.contains(btn)) return;
+  showPreviewForButton(btn);
+});
+el.seedbar.addEventListener('pointerleave', () => itemPreview.hide());
+el.seedbar.addEventListener('scroll', () => itemPreview.hide(), { passive: true });
+el.seedbar.addEventListener('focusin', (e) => {
+  const btn = e.target.closest('.seed');
+  if (!btn || !btn.matches(':focus-visible')) return;
+  showPreviewForButton(btn);
+});
+el.seedbar.addEventListener('focusout', (e) => {
+  if (!e.relatedTarget || !el.seedbar.contains(e.relatedTarget)) {
+    itemPreview.hide();
+  }
+});
 
 el.docktabs.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-tab]');
@@ -1996,6 +2165,7 @@ function toggleInteractMode(forceOn) {
 function selectDockTab(tab) {
   if (tab === state.tab && state.tool !== 'interact') return;
   audio.tick();
+  itemPreview.hide();
   state.tab = tab;
   if (tab === 'farm' && !['seed', 'compost', 'feed'].includes(state.tool)) state.tool = 'seed';
   if (tab === 'roads' && (!String(state.tool).startsWith('decor:') || !ROAD_ORDER.includes(String(state.tool).slice(6))) && state.tool !== 'clear') {
@@ -2234,7 +2404,7 @@ function buildShop() {
     const def = BUILDINGS[id];
     const li = document.createElement('li');
     li.dataset.id = id;
-    li.innerHTML = `<div><div class="up-name"><span class="swatch" style="background:${def.swatch}"></span>${def.name}<span class="up-count"></span></div><div class="up-desc">${def.desc}</div></div><button type="button"></button>`;
+    li.innerHTML = `<div><div class="up-name"><span class="swatch shop-icon" style="--tile-bg:${itemIconBg('farm', id)}">${itemIcon('farm', id)}</span>${def.name}<span class="up-count"></span></div><div class="up-desc">${def.desc}</div></div><button type="button"></button>`;
     li.querySelector('button').addEventListener('click', () => {
       const cost = state.sandbox ? 0 : def.cost;
       if (state.coins < cost) return;
@@ -2698,6 +2868,7 @@ function refreshPhotoBar() {
 
 function enterPhotoMode() {
   audio.tick();
+  itemPreview.hide();
   closeInspector();
   closeAllSheets();
   el.tileinfo.hidden = true;
@@ -3032,6 +3203,7 @@ window.mosslightDebug = {
   state, world, cam, applyPreset, expandLand, extendLandCell, carveSeaCell, landCellCount, frontierCells, nextExtendCost,
   tileAt, advance, tapTile, landmarkClusters, joinedClusterForTile, rotateBuilding,
   toggleInteractMode, openTileInspector,
+  previewVisible: () => itemPreview.isVisible(),
   listVisibleActors: () => world.listVisibleActors(),
   beginDragActor: (kind, id) => world.beginDragActor(kind, id),
   moveDragActor: (kind, id, pos, valid) => world.moveDragActor(kind, id, pos, valid),

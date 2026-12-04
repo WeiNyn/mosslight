@@ -240,6 +240,49 @@ try {
   assert.equal(previews.hidden, '');
   console.log('✓ building, decor, and terrain hover previews');
 
+  const dockUi = evalExpr(`(() => {
+    const iconCount = {
+      rotleft: document.querySelectorAll('#rotleft svg').length,
+      studio: document.querySelectorAll('#studiobtn svg').length,
+      interact: document.querySelectorAll('#interactbtn svg').length,
+      seedSvgs: document.querySelectorAll('#seedbar .seed svg').length,
+      seedTotal: document.querySelectorAll('#seedbar .seed').length,
+    };
+    const results = [];
+    for (const tab of ['farm', 'roads', 'decor', 'town', 'terrain']) {
+      document.querySelector(\`#docktabs button[data-tab="\${tab}"]\`).click();
+      const first = document.querySelector('#seedbar .seed');
+      const expectedName = first.querySelector('.name').textContent;
+      first.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+      const card = document.getElementById('itempreview');
+      const rect = card.getBoundingClientRect();
+      const canvasRect = card.querySelector('.ip-canvas').getBoundingClientRect();
+      results.push({
+        tab,
+        hidden: card.hidden,
+        title: card.querySelector('.ip-title').textContent,
+        expectedName,
+        canvasW: canvasRect.width,
+        canvasH: canvasRect.height,
+        inBounds: rect.left >= 0 && rect.right <= window.innerWidth && rect.top >= 0,
+      });
+    }
+    document.getElementById('seedbar').dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
+    const hiddenAfterLeave = document.getElementById('itempreview').hidden;
+    document.querySelector('#docktabs button[data-tab="farm"]').click();
+    return { iconCount, results, hiddenAfterLeave };
+  })()`);
+  assert.ok(dockUi.iconCount.rotleft >= 1 && dockUi.iconCount.studio >= 1 && dockUi.iconCount.interact >= 1);
+  assert.equal(dockUi.iconCount.seedSvgs, dockUi.iconCount.seedTotal);
+  for (const r of dockUi.results) {
+    assert.equal(r.hidden, false, `item preview hidden on ${r.tab}`);
+    assert.ok(r.title.length > 0 && r.title.toLowerCase().includes(r.expectedName.toLowerCase().split(' ')[0]), `title mismatch on ${r.tab}: ${r.title} vs ${r.expectedName}`);
+    assert.ok(r.canvasW > 0 && r.canvasH > 0, `preview canvas zero-sized on ${r.tab}`);
+    assert.equal(r.inBounds, true, `preview card out of bounds on ${r.tab}`);
+  }
+  assert.equal(dockUi.hiddenAfterLeave, true);
+  console.log('✓ SVG icon set + dock hover 3D previews across all 5 tabs');
+
   evalExpr(`(window.mosslightDebug.state.tool = 'town:cottage', true)`);
   runAgent(['wait', '250']);
   assert.equal(evalExpr(`document.getElementById('rotatebuild').hidden`), false);

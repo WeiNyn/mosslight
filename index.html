@@ -6,21 +6,23 @@
 <title>Mosslight — a cozy farm &amp; town diorama in your browser</title>
 <meta name="description" content="A tiny hand-drawn farm and hillside town diorama. Plant, water, build cottages and waterfalls, feed animals, watch the seasons turn." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236ea4ba'/%3E%3Cpath d='M8 38 32 26 56 38 32 52Z' fill='%239fb873'/%3E%3Cpath d='M20 34 32 28 44 34 32 40Z' fill='%23c4d79f'/%3E%3Cpath d='M25 29 32 24 39 29V37H25Z' fill='%23f6ecdc'/%3E%3Cpath d='M23 30 32 22 41 30Z' fill='%23c9795d'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="./style.css?v=12" />
+<link rel="stylesheet" href="./style.css?v=13" />
 <script type="importmap">
 {
   "imports": {
-    "./src/animals.js": "./src/animals.js?v=12",
-    "./src/audio.js": "./src/audio.js?v=12",
-    "./src/coastline.js": "./src/coastline.js?v=12",
-    "./src/content.js": "./src/content.js?v=12",
-    "./src/details.js": "./src/details.js?v=12",
-    "./src/game.js": "./src/game.js?v=12",
-    "./src/meshes.js": "./src/meshes.js?v=12",
-    "./src/patterns.js": "./src/patterns.js?v=12",
-    "./src/render.js": "./src/render.js?v=12",
-    "./src/sketch.js": "./src/sketch.js?v=12",
-    "./src/town_meshes.js": "./src/town_meshes.js?v=12"
+    "./src/animals.js": "./src/animals.js?v=13",
+    "./src/audio.js": "./src/audio.js?v=13",
+    "./src/coastline.js": "./src/coastline.js?v=13",
+    "./src/content.js": "./src/content.js?v=13",
+    "./src/details.js": "./src/details.js?v=13",
+    "./src/game.js": "./src/game.js?v=13",
+    "./src/icons.js": "./src/icons.js?v=13",
+    "./src/item_preview.js": "./src/item_preview.js?v=13",
+    "./src/meshes.js": "./src/meshes.js?v=13",
+    "./src/patterns.js": "./src/patterns.js?v=13",
+    "./src/render.js": "./src/render.js?v=13",
+    "./src/sketch.js": "./src/sketch.js?v=13",
+    "./src/town_meshes.js": "./src/town_meshes.js?v=13"
   }
 }
 </script>
@@ -42,22 +44,34 @@
   </div>
   <div class="top-right">
     <div class="card coincard" title="Coins">
-      <span class="coin" aria-hidden="true">◎</span><span id="coins">40</span>
+      <span class="coin" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#f3d277" stroke="#b68122"/><circle cx="12" cy="12" r="5.5" stroke="#b68122" stroke-width="1.4"/><path d="M12 8.8v6.4M9.5 11.4L12 8.8l2.5 2.6" stroke="#9e6b14" stroke-width="1.5"/></svg></span><span id="coins">40</span>
     </div>
     <div class="card camcontrols" role="group" aria-label="Camera, almanac, studio, and audio controls">
-      <button id="rotleft" type="button" title="Rotate left (Q)" aria-label="Rotate left">⟲</button>
-      <button id="rotright" type="button" title="Rotate right (E)" aria-label="Rotate right">⟳</button>
-      <button id="resetcam" type="button" title="Reset view (R)" aria-label="Reset camera">⌂</button>
+      <button id="rotleft" type="button" title="Rotate left (Q)" aria-label="Rotate left">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+      </button>
+      <button id="rotright" type="button" title="Rotate right (E)" aria-label="Rotate right">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+      </button>
+      <button id="resetcam" type="button" title="Reset view (R)" aria-label="Reset camera">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/></svg>
+      </button>
       <button id="almanacbtn" type="button" title="Farm Almanac (J)" aria-label="Farm Almanac">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/></svg>
         <span class="nav-dot" id="almanacdot" hidden></span>
       </button>
       <button id="photobtn" type="button" title="Photo mode (P)" aria-label="Photo mode">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>
       </button>
-      <button id="studiobtn" type="button" title="Farm Studio &amp; Presets (G)" aria-label="Farm Studio">✦</button>
-      <button id="musicbtn" type="button" title="Toggle music (N)" aria-label="Toggle music" aria-pressed="true">♫</button>
-      <button id="mutebtn" type="button" title="Toggle sound (M)" aria-label="Toggle sound" aria-pressed="false">♪</button>
+      <button id="studiobtn" type="button" title="Farm Studio &amp; Presets (G)" aria-label="Farm Studio">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M19 16l.8 2 .2.2 2 .8-2 .8-.2.2-.8 2-.8-2-.2-.2-2-.8 2-.8.2-.2.8-2z"/></svg>
+      </button>
+      <button id="musicbtn" type="button" title="Toggle music (N)" aria-label="Toggle music" aria-pressed="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>
+      </button>
+      <button id="mutebtn" type="button" title="Toggle sound (M)" aria-label="Toggle sound" aria-pressed="false">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+      </button>
     </div>
   </div>
 </header>
@@ -73,13 +87,28 @@
 
 <div class="tileinfo" id="tileinfo" hidden aria-hidden="true"></div>
 
+<div class="card itempreview" id="itempreview" hidden aria-hidden="true">
+  <div class="ip-stage">
+    <canvas class="ip-canvas" width="280" height="210"></canvas>
+    <div class="ip-fallback" hidden></div>
+  </div>
+  <div class="ip-body">
+    <div class="ip-head">
+      <div class="ip-title"></div>
+      <span class="ip-cost"></span>
+    </div>
+    <div class="ip-tags"></div>
+    <div class="ip-desc"></div>
+  </div>
+</div>
+
 <div class="card inspector" id="inspector" hidden role="dialog" aria-label="Building inspector">
   <div class="insp-head">
     <div>
       <div class="insp-title" id="insptitle"></div>
       <div class="insp-sub" id="inspsub"></div>
     </div>
-    <button class="insp-close" id="inspclose" type="button" aria-label="Close inspector">✕</button>
+    <button class="insp-close" id="inspclose" type="button" aria-label="Close inspector"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <div class="insp-desc" id="inspdesc"></div>
   <div class="insp-meta" id="inspmeta"></div>
@@ -97,20 +126,20 @@
 <footer class="hud hud-bottom">
   <div class="dock">
     <div class="dock-top">
-      <button type="button" class="brushbtn interactbtn" id="interactbtn" title="Interact mode (I): edit buildings, talk to villagers, pet &amp; drag animals/people" aria-pressed="false">✋ Interact</button>
+      <button type="button" class="brushbtn interactbtn" id="interactbtn" title="Interact mode (I): edit buildings, talk to villagers, pet &amp; drag animals/people" aria-pressed="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M14 11V6a1.5 1.5 0 0 1 3 0v6"/><path d="M17 11.5V8.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-2.5a5.5 5.5 0 0 1-4.8-2.8l-2.3-4.1a1.5 1.5 0 0 1 2.4-1.7L8 13.5"/></svg><span>Interact</span></button>
       <div class="dock-tabs" id="docktabs" role="tablist" aria-label="Tool categories">
-        <button type="button" class="tab on" data-tab="farm" role="tab" aria-selected="true">Farm</button>
-        <button type="button" class="tab" data-tab="roads" role="tab" aria-selected="false">Roads</button>
-        <button type="button" class="tab" data-tab="decor" role="tab" aria-selected="false">Decor</button>
-        <button type="button" class="tab" data-tab="town" role="tab" aria-selected="false">Town</button>
-        <button type="button" class="tab" data-tab="terrain" role="tab" aria-selected="false">Terrain</button>
+        <button type="button" class="tab on" data-tab="farm" role="tab" aria-selected="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V9"/><path d="M12 13c-4 0-6-3-6-6 3.5 0 6 2 6 6z"/><path d="M12 11c4 0 6-3 6-6-3.5 0-6 2-6 6z"/></svg><span>Farm</span></button>
+        <button type="button" class="tab" data-tab="roads" role="tab" aria-selected="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 20L10 4M16 20L14 4"/><path d="M12 7v2M12 12v2M12 17v2"/></svg><span>Roads</span></button>
+        <button type="button" class="tab" data-tab="decor" role="tab" aria-selected="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-5"/><path d="M12 4c-3.8 0-6.5 2.7-6.5 6.2 0 3.2 2.7 5.5 6.5 5.5s6.5-2.3 6.5-5.5C18.5 6.7 15.8 4 12 4z"/></svg><span>Decor</span></button>
+        <button type="button" class="tab" data-tab="town" role="tab" aria-selected="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg><span>Town</span></button>
+        <button type="button" class="tab" data-tab="terrain" role="tab" aria-selected="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18l5.5-8 4.2 5 3.3-4.2L21 18H3z"/></svg><span>Terrain</span></button>
       </div>
-      <button type="button" class="brushbtn" id="brushbtn" title="Drag-paint brush (B, or hold Shift)" aria-pressed="false">Brush</button>
-      <button type="button" class="brushbtn" id="undobtn" title="Undo (Cmd/Ctrl+Z)" disabled>↶</button>
+      <button type="button" class="brushbtn" id="brushbtn" title="Drag-paint brush (B, or hold Shift)" aria-pressed="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.5 3.5a2.1 2.1 0 0 1 3 3L12 16l-4 1 1-4 9.5-9.5z"/><path d="M6.5 16.5c-1.8 0-3 1.4-3 3 0 .8-.7 1.5-1.5 1.5 1.4 1.2 3.8 1.5 5.6.3 1.1-.8 1.6-2.3.9-3.6-.4-.7-1.1-1.2-2-1.2z"/></svg><span>Brush</span></button>
+      <button type="button" class="brushbtn" id="undobtn" title="Undo (Cmd/Ctrl+Z)" aria-label="Undo" disabled><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 1 1 0 10h-2"/></svg></button>
     </div>
     <div class="seedbar" id="seedbar" role="toolbar" aria-label="Tools"></div>
   </div>
-  <button class="card shopbtn" id="shopbtn" type="button">Shop</button>
+  <button class="card shopbtn" id="shopbtn" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l1.5-5h13L20 10"/><path d="M4 10a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8"/><path d="M10 20v-5h4v5"/></svg><span>Shop</span></button>
 </footer>
 
 <div class="card photobar" id="photobar" hidden role="toolbar" aria-label="Live photo mode controls">
@@ -283,6 +312,6 @@ window.addEventListener('error', (e) => {
   document.body.appendChild(box);
 });
 </script>
-<script type="module" src="./src/main.js?v=12"></script>
+<script type="module" src="./src/main.js?v=13"></script>
 </body>
 </html>
